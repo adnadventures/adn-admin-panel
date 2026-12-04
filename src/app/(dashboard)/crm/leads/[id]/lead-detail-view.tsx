@@ -60,12 +60,20 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface LeadDetailViewProps {
   initialLead: CrmLead;
   stages: CrmStage[];
   initialChatter: CrmChatterItem[];
   initialActivities: CrmActivity[];
+  orderSources?: Array<{ id: string; name: string }>;
 }
 
 function formatINR(val?: unknown): string {
@@ -88,19 +96,30 @@ function formatChatterTimestamp(isoString: string): string {
   if (!isoString) return "";
   const d = new Date(isoString);
   if (isNaN(d.getTime())) return isoString;
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
 }
 
 function formatChatterDateGroup(isoString: string): string {
   if (!isoString) return "Recent";
   const d = new Date(isoString);
   if (isNaN(d.getTime())) return "Recent";
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
+  const dateKey = fmt.format(d);
   const today = new Date();
-  if (d.toDateString() === today.toDateString()) return "Today";
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  if (dateKey === fmt.format(today)) return "Today";
+  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+  if (dateKey === fmt.format(yesterday)) return "Yesterday";
+  return d.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 export function LeadDetailView({
@@ -108,6 +127,7 @@ export function LeadDetailView({
   stages,
   initialChatter,
   initialActivities,
+  orderSources = [],
 }: LeadDetailViewProps) {
   const router = useRouter();
   const [lead, setLead] = React.useState<CrmLead>(initialLead);
@@ -136,7 +156,7 @@ export function LeadDetailView({
     notes: lead.notes || "",
     description: lead.description || "",
     // Extra Info fields
-    leadSource: lead.leadSource || "Website",
+    leadSource: lead.leadSource || "",
     salesTeam: lead.salesTeam || "Sales",
     travelDestination: lead.travelDestination || "",
     travelStartDate: lead.travelStartDate || "",
@@ -521,7 +541,7 @@ export function LeadDetailView({
     <div className="flex flex-col h-[calc(100vh-6rem)] w-full overflow-hidden select-none bg-background text-foreground">
       {/* TOP STATUS BAR: WON / LOST & HORIZONTAL PIPELINE STAGE SELECTOR */}
       <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-4 py-2 shrink-0">
-        {/* Left: Back button & Won/Lost buttons */}
+        {/* Left: Back button */}
         <div className="flex items-center gap-2">
           <Link
             href="/crm"
@@ -530,37 +550,6 @@ export function LeadDetailView({
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Pipeline</span>
           </Link>
-
-          <Button
-            type="button"
-            size="sm"
-            onClick={handleWonClick}
-            disabled={isUpdatingStage}
-            className={cn(
-              "h-7 text-xs font-semibold px-3 transition-all",
-              lead.stageName?.toLowerCase() === "won" || lead.leadStatus === "converted"
-                ? "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700"
-                : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
-            )}
-          >
-            Won
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => setLostModalOpen(true)}
-            disabled={isUpdatingStage}
-            className={cn(
-              "h-7 text-xs font-medium px-3",
-              lead.isLost
-                ? "bg-rose-500/10 text-rose-400 border-rose-500/30"
-                : "border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/60"
-            )}
-          >
-            Lost
-          </Button>
 
           {lead.isLost && (
             <Badge variant="destructive" className="text-[10px] h-6">
@@ -608,7 +597,7 @@ export function LeadDetailView({
           {/* Large Opportunity Title */}
           <div>
             <Label className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">
-              Opportunity / Lead Name
+              Package Name
             </Label>
             <input
               type="text"
@@ -622,7 +611,7 @@ export function LeadDetailView({
           {/* Revenue & Probability Row */}
           <div className="flex flex-wrap items-center gap-8 py-2 px-3 rounded-lg bg-muted/20 border border-border/50">
             <div>
-              <div className="text-xs text-muted-foreground font-medium">Expected Revenue</div>
+              <div className="text-xs text-muted-foreground font-medium">Package Value</div>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-xl font-bold text-emerald-400">
                   {formatINR(formData.expectedRevenue)}
@@ -908,14 +897,42 @@ export function LeadDetailView({
                 <div className="space-y-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-medium text-muted-foreground">
-                      Lead Source
+                      Source Name
                     </Label>
-                    <Input
+                    <Select
                       value={formData.leadSource}
-                      onChange={(e) => setFormData({ ...formData, leadSource: e.target.value })}
-                      placeholder="e.g. Website, Partner, Social Media"
-                      className="h-8 text-xs"
-                    />
+                      onValueChange={(value) => setFormData({ ...formData, leadSource: value ?? "" })}
+                      disabled={orderSources.length === 0 && !formData.leadSource}
+                    >
+                      <SelectTrigger className="h-8 w-full text-xs">
+                        <SelectValue
+                          placeholder={
+                            orderSources.length === 0
+                              ? "No active order sources"
+                              : "Select source..."
+                          }
+                        />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {formData.leadSource &&
+                          !orderSources.some((s) => s.name === formData.leadSource) && (
+                            <SelectItem value={formData.leadSource} className="text-xs">
+                              {formData.leadSource}
+                            </SelectItem>
+                          )}
+                        {orderSources.length === 0 && !formData.leadSource ? (
+                          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                            No order sources configured
+                          </div>
+                        ) : (
+                          orderSources.map((source) => (
+                            <SelectItem key={source.id} value={source.name} className="text-xs">
+                              {source.name}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs font-medium text-muted-foreground">

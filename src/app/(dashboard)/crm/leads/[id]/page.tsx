@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getLeadDetailWithChatter, listCrmStages } from "@/lib/data/crm";
+import { listOrderSources } from "@/lib/data/order-sources";
 import { LeadDetailView } from "./lead-detail-view";
 
 interface PageProps {
@@ -15,9 +16,10 @@ export const metadata = {
 export default async function LeadDetailPage({ params }: PageProps) {
   const { id } = await params;
 
-  const [{ lead, chatter, activities }, stages] = await Promise.all([
+  const [{ lead, chatter, activities }, stages, orderSources] = await Promise.all([
     getLeadDetailWithChatter(id),
     listCrmStages(),
+    listOrderSources(),
   ]);
 
   if (!lead) {
@@ -30,6 +32,9 @@ export default async function LeadDetailPage({ params }: PageProps) {
       stages={stages}
       initialChatter={chatter}
       initialActivities={activities}
+      orderSources={orderSources
+        .filter((s) => s.active)
+        .map((s) => ({ id: s.id, name: s.name }))}
     />
   );
 }

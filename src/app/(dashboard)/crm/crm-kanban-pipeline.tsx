@@ -78,6 +78,7 @@ interface CrmKanbanPipelineProps {
   initialLeads: CrmLead[];
   initialEmployees?: CrmEmployee[];
   initialActivities?: CrmActivity[];
+  initialOrderSources?: Array<{ id: string; name: string }>;
 }
 
 function getNormalizedDateStr(dateStr?: string): string {
@@ -189,6 +190,7 @@ export function CrmKanbanPipeline({
   initialLeads,
   initialEmployees = [],
   initialActivities = [],
+  initialOrderSources = [],
 }: CrmKanbanPipelineProps) {
   const router = useRouter();
   const [stages, setStages] = React.useState<CrmStage[]>(initialStages);
@@ -222,7 +224,7 @@ export function CrmKanbanPipeline({
   const [quickLeadForm, setQuickLeadForm] = React.useState({
     name: "",
     contactName: "",
-    company: "",
+    leadSource: "",
     expectedRevenue: "",
     phone: "",
     email: "",
@@ -640,7 +642,7 @@ export function CrmKanbanPipeline({
     setQuickLeadForm({
       name: "",
       contactName: "",
-      company: "",
+      leadSource: "",
       expectedRevenue: "",
       phone: "",
       email: "",
@@ -655,7 +657,7 @@ export function CrmKanbanPipeline({
     e.preventDefault();
     if (!quickLeadStage) return;
     if (!quickLeadForm.name.trim()) {
-      toast.error("Opportunity name is required");
+      toast.error("Package Name is required");
       return;
     }
 
@@ -667,7 +669,7 @@ export function CrmKanbanPipeline({
         stageId: quickLeadStage.id,
         stageName: quickLeadStage.name,
         contactName: quickLeadForm.contactName.trim() || quickLeadForm.name.trim(),
-        company: quickLeadForm.company.trim(),
+        leadSource: quickLeadForm.leadSource.trim(),
         expectedRevenue: revNum,
         phone: quickLeadForm.phone.trim(),
         email: quickLeadForm.email.trim(),
@@ -1503,7 +1505,7 @@ export function CrmKanbanPipeline({
                     className="w-[16%] px-3.5 py-2.5 cursor-pointer hover:text-foreground transition-colors font-semibold text-left"
                   >
                     <div className="flex items-center gap-1 truncate">
-                      <span className="truncate">Opportunity Name</span>
+                      <span className="truncate">Package Name</span>
                       <ArrowUpDown className="h-3 w-3 opacity-60 shrink-0" />
                     </div>
                   </th>
@@ -1532,7 +1534,7 @@ export function CrmKanbanPipeline({
                     className="w-[12%] px-3.5 py-2.5 cursor-pointer hover:text-foreground transition-colors font-semibold text-right"
                   >
                     <div className="inline-flex items-center justify-end gap-1 w-full">
-                      <span>Expected Revenue</span>
+                      <span>Package Value</span>
                       <ArrowUpDown className="h-3 w-3 opacity-60 shrink-0" />
                     </div>
                   </th>
@@ -1802,7 +1804,7 @@ export function CrmKanbanPipeline({
           <form onSubmit={handleQuickLeadSubmit} className="space-y-3.5 mt-1">
             <div className="space-y-1">
               <Label htmlFor="lead-name" className="text-xs font-medium">
-                Opportunity / Lead Name <span className="text-destructive">*</span>
+                Package Name <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="lead-name"
@@ -1831,25 +1833,46 @@ export function CrmKanbanPipeline({
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="lead-company" className="text-xs font-medium">
-                  Company / Organization
+                <Label htmlFor="lead-source" className="text-xs font-medium">
+                  Source Name
                 </Label>
-                <Input
-                  id="lead-company"
-                  placeholder="e.g. TechCorp Solutions"
-                  value={quickLeadForm.company}
-                  onChange={(e) =>
-                    setQuickLeadForm({ ...quickLeadForm, company: e.target.value })
+                <Select
+                  value={quickLeadForm.leadSource}
+                  onValueChange={(value) =>
+                    setQuickLeadForm({ ...quickLeadForm, leadSource: value ?? "" })
                   }
-                  className="h-8 text-xs"
-                />
+                  disabled={initialOrderSources.length === 0}
+                >
+                  <SelectTrigger id="lead-source" className="h-8 w-full text-xs">
+                    <SelectValue
+                      placeholder={
+                        initialOrderSources.length === 0
+                          ? "No active order sources"
+                          : "Select source..."
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {initialOrderSources.length === 0 ? (
+                      <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                        No order sources configured
+                      </div>
+                    ) : (
+                      initialOrderSources.map((source) => (
+                        <SelectItem key={source.id} value={source.name} className="text-xs">
+                          {source.name}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label htmlFor="lead-revenue" className="text-xs font-medium">
-                  Expected Revenue (₹)
+                  Package Value (₹)
                 </Label>
                 <Input
                   id="lead-revenue"

@@ -289,11 +289,12 @@ export const stageSchema = z.object({
 export type StageInput = z.infer<typeof stageSchema>;
 
 export const quickLeadSchema = z.object({
-  name: z.string().trim().min(1, "Opportunity / Lead name is required").max(120),
+  name: z.string().trim().min(1, "Package Name is required").max(120),
   stageId: z.string().min(1, "Stage is required"),
   stageName: z.string().min(1, "Stage name is required"),
   contactName: z.string().trim().max(100).optional().default(""),
   company: z.string().trim().max(100).optional().default(""),
+  leadSource: z.string().trim().max(100).optional().default(""),
   expectedRevenue: z.coerce.number().min(0).default(0),
   assignedTo: z.string().trim().optional().default(""),
   assignedToName: z.string().trim().optional().default(""),
@@ -328,7 +329,7 @@ export const scheduleLeadActivitySchema = z.object({
 export type ScheduleLeadActivityInput = z.input<typeof scheduleLeadActivitySchema>;
 
 export const leadDetailUpdateSchema = z.object({
-  name: z.string().trim().min(1, "Lead name is required").max(120),
+  name: z.string().trim().min(1, "Package Name is required").max(120),
   contactName: z.string().trim().max(100).optional().default(""),
   company: z.string().trim().max(100).optional().default(""),
   email: z.string().trim().email("Invalid email").or(z.literal("")).optional().default(""),
@@ -341,7 +342,7 @@ export const leadDetailUpdateSchema = z.object({
   assignedTo: z.string().optional().default(""),
   assignedToName: z.string().optional().default(""),
   salesTeam: z.string().optional().default("Sales"),
-  leadSource: z.string().optional().default("Website"),
+  leadSource: z.string().optional().default(""),
   notes: z.string().max(5000).optional().default(""),
   description: z.string().max(5000).optional().default(""),
   travelDestination: z.string().optional().default(""),

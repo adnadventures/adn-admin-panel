@@ -1121,6 +1121,7 @@ export async function quickCreateLead(raw: QuickLeadInput): Promise<{ ok: true; 
       stageName: d.stageName,
       contactName: d.contactName || d.name,
       company: d.company || "",
+      leadSource: d.leadSource?.trim() || "",
       expectedRevenue: Number(d.expectedRevenue) || 0,
       assignedTo: assignedToUid,
       assignedToName: assignedToName,
@@ -1146,6 +1147,7 @@ export async function quickCreateLead(raw: QuickLeadInput): Promise<{ ok: true; 
         name: d.name,
         stageId: d.stageId,
         expectedRevenue: d.expectedRevenue,
+        leadSource: d.leadSource || "",
         assignedTo: assignedToUid,
         assignedToName: assignedToName,
       })
