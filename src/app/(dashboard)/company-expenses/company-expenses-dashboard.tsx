@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { createExpense, deleteExpense } from "@/actions/expenses";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { ReportChartCard } from "@/components/shared/report-chart-card";
 import { ReportPdfButton } from "@/components/shared/report-pdf-button";
 import { SelectionCheckbox } from "@/components/shared/selection-checkbox";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ type Props = {
   expenses: FinanceExpense[];
   today: string;
   canManage: boolean;
+  canDownload: boolean;
 };
 
 function sumByCurrency(expenses: FinanceExpense[]) {
@@ -126,7 +128,7 @@ function ExpenseReceiptLink({ expense }: { expense: FinanceExpense }) {
   );
 }
 
-export function CompanyExpensesDashboard({ expenses, today, canManage }: Props) {
+export function CompanyExpensesDashboard({ expenses, today, canManage, canDownload }: Props) {
   const router = useRouter();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, startSaving] = useTransition();
@@ -205,6 +207,25 @@ export function CompanyExpensesDashboard({ expenses, today, canManage }: Props) 
   }
 
   const hasFilters = Boolean(search || category !== "all" || from || to);
+  const categoryBreakdown = useMemo(() => {
+    const map = new Map<string, { count: number; byCurrency: Map<CurrencyCode, number> }>();
+    for (const expense of filteredExpenses) {
+      const entry = map.get(expense.category) ?? { count: 0, byCurrency: new Map<CurrencyCode, number>() };
+      entry.count += 1;
+      entry.byCurrency.set(
+        expense.money.currency,
+        (entry.byCurrency.get(expense.money.currency) ?? 0) + expense.money.amount,
+      );
+      map.set(expense.category, entry);
+    }
+    return Array.from(map.entries())
+      .map(([name, info]) => ({
+        name,
+        count: info.count,
+        byCurrency: Array.from(info.byCurrency.entries()).sort(([a], [b]) => a.localeCompare(b)),
+      }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [filteredExpenses]);
   const periodLabel = period === "custom"
     ? `Custom range: ${from || "Any date"} to ${to || "Any date"}`
     : period === "all-time"
@@ -223,6 +244,16 @@ export function CompanyExpensesDashboard({ expenses, today, canManage }: Props) 
         formatReportAmount(amount, currency),
       ]),
     ] as [string, string][],
+    charts: categoryBreakdown.length > 0
+      ? [{
+        title: "Expenses by category",
+        bars: categoryBreakdown.slice(0, 8).map((item) => ({
+          label: item.name,
+          value: item.count,
+          formattedValue: `${item.count} (${item.byCurrency.map(([c, amt]) => formatReportAmount(amt, c)).join(", ")})`,
+        })),
+      }]
+      : [],
     sections: [{
       title: "Expense register",
       columns: ["Date", "Description", "Category", "Paid to", "Currency", "Amount", "Note"],
@@ -270,7 +301,9 @@ export function CompanyExpensesDashboard({ expenses, today, canManage }: Props) 
           </select>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          {validDateRange && <ReportPdfButton report={pdfReport} />}
+          {validDateRange && canDownload && (
+            <ReportPdfButton report={pdfReport} canDownload={canDownload} />
+          )}
           {canManage && (
             <Button type="button" onClick={() => setDialogOpen(true)}>
               <Plus /> Add expense
@@ -319,6 +352,18 @@ export function CompanyExpensesDashboard({ expenses, today, canManage }: Props) 
           </CardContent>
         </Card>
       </div>
+
+      {categoryBreakdown.length > 0 && (
+        <ReportChartCard
+          title="Expenses by category"
+          description="Live distribution of filtered company expenses."
+          bars={categoryBreakdown.slice(0, 8).map((item) => ({
+            label: item.name,
+            value: item.count,
+            formattedValue: `${item.count} · ${item.byCurrency.map(([c, amt]) => formatMoney(amt, c)).join(", ")}`,
+          }))}
+        />
+      )}
 
       <Card>
         <CardHeader>

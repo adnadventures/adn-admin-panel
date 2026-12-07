@@ -75,6 +75,8 @@ export default async function PackageDetailPage({ params }: { params: Promise<{ 
             <PageHeader
                 title={pkg.name}
                 description={`${pkg.destination} · ${pkg.days}D / ${pkg.nights}N`}
+                backHref="/packages"
+                backLabel="Back to Packages"
                 actions={
                     <>
                         {canManageAssignedModules(user) && <PackageActions pkg={pkg} />}

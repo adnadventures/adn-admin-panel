@@ -30,6 +30,7 @@ type ReportBooking = {
 type Props = {
   bookings: ReportBooking[];
   today: string;
+  canDownload: boolean;
 };
 
 const STATUS_LABELS: Record<BookingStatus, string> = {
@@ -97,7 +98,7 @@ function MetricCard({
   );
 }
 
-export function BookingsAnalytics({ bookings, today }: Props) {
+export function BookingsAnalytics({ bookings, today, canDownload }: Props) {
   const [period, setPeriod] = useState<Period>("month");
   const [customRange, setCustomRange] = useState<DateRange>(() => periodRange("month", today)!);
   const range = period === "custom" ? customRange : periodRange(period, today);
@@ -165,6 +166,39 @@ export function BookingsAnalytics({ bookings, today }: Props) {
       ["Cancelled bookings", String(statusCounts.cancelled)],
       ["Active travelers", String(members)],
     ] as [string, string][],
+    charts: [
+      {
+        title: "Booking status distribution",
+        bars: (["open", "closed", "completed", "cancelled"] as const).map((status) => ({
+          label: STATUS_LABELS[status],
+          value: statusCounts[status],
+          formattedValue: `${statusCounts[status]} (${filtered.length ? Math.round((statusCounts[status] / filtered.length) * 100) : 0}%)`,
+        })),
+      },
+      ...(destinations.length > 0
+        ? [{
+          title: "Top destinations",
+          bars: destinations.map(({ name, count }) => ({
+            label: name,
+            value: count,
+            formattedValue: `${count} booking${count === 1 ? "" : "s"}`,
+          })),
+        }]
+        : []),
+      ...(currencies.length > 0
+        ? [{
+          title: "Revenue by currency",
+          bars: currencies.map((currency) => {
+            const amount = revenueByCurrency.get(currency)!;
+            return {
+              label: currency,
+              value: amount,
+              formattedValue: formatReportAmount(amount, currency),
+            };
+          }),
+        }]
+        : []),
+    ],
     sections: [
       {
         title: "Revenue by currency",
@@ -206,9 +240,9 @@ export function BookingsAnalytics({ bookings, today }: Props) {
 
   return (
     <div className="space-y-6">
-      {validRange && (
+      {validRange && canDownload && (
         <div className="flex justify-end">
-          <ReportPdfButton report={pdfReport} />
+          <ReportPdfButton report={pdfReport} canDownload={canDownload} />
         </div>
       )}
       <Card>

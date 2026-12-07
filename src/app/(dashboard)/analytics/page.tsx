@@ -2,10 +2,11 @@ import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
 import { listBookings } from "@/lib/data/bookings";
 import { todayIST } from "@/lib/format";
+import { canDownloadReports } from "@/types/roles";
 import { BookingsAnalytics } from "./bookings-analytics";
 
 export default async function Page() {
-  await requireModule("analytics");
+  const user = await requireModule("analytics");
   const bookings = await listBookings();
   const reportBookings = bookings.map((booking) => ({
     id: booking.id,
@@ -27,7 +28,11 @@ export default async function Page() {
         title="Bookings analytics"
         description="Review booking volume, traveler counts, revenue, status, and popular destinations."
       />
-      <BookingsAnalytics bookings={reportBookings} today={todayIST()} />
+      <BookingsAnalytics
+        bookings={reportBookings}
+        today={todayIST()}
+        canDownload={canDownloadReports(user)}
+      />
     </>
   );
 }

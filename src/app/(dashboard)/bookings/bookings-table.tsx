@@ -55,10 +55,12 @@ export function BookingsTable({
   data,
   today,
   canManage,
+  canDownload,
 }: {
   data: Booking[];
   today: string;
   canManage: boolean;
+  canDownload: boolean;
 }) {
   const router = useRouter();
   const [deleting, setDeleting] = useState<Booking | null>(null);
@@ -91,6 +93,15 @@ export function BookingsTable({
       ["Completed", String(filteredData.filter((booking) => booking.status === "completed").length)],
       ["Cancelled", String(filteredData.filter((booking) => booking.status === "cancelled").length)],
     ] as [string, string][],
+    charts: [{
+      title: "Bookings by status",
+      bars: [
+        { label: "Open", value: filteredData.filter((b) => b.status === "open").length },
+        { label: "Closed", value: filteredData.filter((b) => b.status === "closed").length },
+        { label: "Completed", value: filteredData.filter((b) => b.status === "completed").length },
+        { label: "Cancelled", value: filteredData.filter((b) => b.status === "cancelled").length },
+      ],
+    }],
     sections: [{
       title: "Bookings",
       columns: ["Booking No.", "Booking", "Destination", "Travel dates", "Status", "Members", "Total"],
@@ -212,9 +223,9 @@ export function BookingsTable({
 
   return (
     <>
-      {validRange && (
+      {validRange && canDownload && (
         <div className="mb-4 flex justify-end">
-          <ReportPdfButton report={pdfReport} />
+          <ReportPdfButton report={pdfReport} canDownload={canDownload} />
         </div>
       )}
       <Card className="mb-4">

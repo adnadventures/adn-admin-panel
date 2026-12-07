@@ -24,8 +24,23 @@ import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/page-header";
 import { CURRENCIES, formatMoney, fromMinor } from "@/lib/finance/currency";
 import { pricePerPerson } from "@/lib/finance/pricing";
+import { HARD_LIMIT } from "@/lib/booking-utils";
 import { bookingInputSchema, type BookingInput } from "@/lib/validators/booking";
 import type { Booking, TravelPackage, Vendor, VendorImage } from "@/types/models";
+
+const COUNTRY_CODES = ["+91", "+971", "+65", "+60", "+66", "+44", "+1"] as const;
+
+function splitPhone(raw?: string): { code: string; num: string } {
+  const s = (raw ?? "").trim();
+  if (!s) return { code: "+91", num: "" };
+  const matched = COUNTRY_CODES.find((c) => s.startsWith(c));
+  if (matched) return { code: matched, num: s.slice(matched.length).trim() };
+  if (s.startsWith("+")) {
+    const parts = s.split(/\s+/);
+    if (parts.length > 1) return { code: parts[0], num: parts.slice(1).join(" ") };
+  }
+  return { code: "+91", num: s };
+}
 
 const selectClass = "border-input bg-background h-9 w-full rounded-md border px-2 text-sm";
 const msg = (m?: string) => (m && /expected|nan/i.test(m) ? "Enter a valid number" : m);
@@ -57,6 +72,9 @@ export function BookingForm({
   const [submitting, setSubmitting] = useState(false);
   const [destinationFilter, setDestinationFilter] = useState("");
   const [vendorTypeFilter, setVendorTypeFilter] = useState<"all" | "travels" | "hotel" | "selected">("all");
+  const initialPhone = splitPhone(booking?.contactPhone);
+  const [countryCode, setCountryCode] = useState(initialPhone.code);
+  const [mobileNum, setMobileNum] = useState(initialPhone.num);
 
   const {
     register, control, handleSubmit, setValue, getValues,
@@ -65,13 +83,17 @@ export function BookingForm({
     resolver: zodResolver(bookingInputSchema) as Resolver<BookingInput>,
     defaultValues: booking
       ? {
+          isCustomPackage: Boolean(booking.isCustomPackage || !booking.packageId),
           packageId: booking.packageId,
+          customPackageName: booking.isCustomPackage || !booking.packageId ? booking.packageName : "",
+          destination: booking.destination ?? "",
           title: booking.title,
           contactName: booking.contactName ?? "",
+          contactPhone: booking.contactPhone ?? "",
           travelStart: booking.travelStart,
           travelEnd: booking.travelEnd,
           closeDate: booking.closeDate,
-          minPersons: booking.maxPersons > 0 ? booking.maxPersons : booking.minPersons,
+          minPersons: booking.minPersons,
           maxPersons: booking.maxPersons > 0 ? booking.maxPersons : booking.minPersons,
           adultPrice: fromMinor(booking.rates.adult),
           childPrice: fromMinor(booking.rates.child),
@@ -81,18 +103,38 @@ export function BookingForm({
           vendorIds: booking.vendorIds ?? [],
         }
       : {
-          packageId: "", title: "", contactName: "", travelStart: "", travelEnd: "", closeDate: defaultCloseDate,
-          minPersons: 1, maxPersons: 0, adultPrice: 0, childPrice: 0, seniorPrice: 0,
-          repriceExisting: false, notes: "",
+          isCustomPackage: false,
+          packageId: "",
+          customPackageName: "",
+          destination: "",
+          title: "",
+          contactName: "",
+          contactPhone: "",
+          travelStart: "",
+          travelEnd: "",
+          closeDate: defaultCloseDate,
+          minPersons: 1,
+          maxPersons: 1,
+          adultPrice: 0,
+          childPrice: 0,
+          seniorPrice: 0,
+          repriceExisting: false,
+          notes: "",
           vendorIds: [],
         },
   });
 
+  const isCustomPackage = useWatch({ control, name: "isCustomPackage" });
   const pid = useWatch({ control, name: "packageId" });
+  const watchedMinPersons = useWatch({ control, name: "minPersons" }) || 1;
+  const watchedMaxPersons = useWatch({ control, name: "maxPersons" }) || watchedMinPersons;
   const watchedVendorIds = (useWatch({ control, name: "vendorIds" }) as string[]) || [];
   const pkg = packages.find((p) => p.id === pid);
   const currency = booking?.currency ?? pkg?.price.currency ?? "INR";
   const symbol = CURRENCIES[currency].symbol;
+  const filledSlots = booking?.memberCount ?? 0;
+  const availableSlots = Math.max(0, watchedMaxPersons - filledSlots);
+  const remainingCapacity = Math.max(0, HARD_LIMIT - watchedMaxPersons);
 
   function onPackageChange(id: string) {
     const p = packages.find((x) => x.id === id);
@@ -151,7 +193,7 @@ export function BookingForm({
     setSubmitting(true);
     startTransition(async () => {
       try {
-        const input = { ...v, maxPersons: v.minPersons };
+        const input = { ...v, maxPersons: Math.max(v.minPersons, v.maxPersons) };
         const res = booking
           ? await updateBooking(booking.id, input)
           : await createBooking(input);
@@ -192,9 +234,55 @@ export function BookingForm({
         <CardHeader><CardTitle>Trip</CardTitle></CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="packageId">Package</Label>
-            {booking ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor={isCustomPackage ? "customPackageName" : "packageId"}>Package</Label>
+              {!booking && (
+                <div className="inline-flex rounded-md border border-input bg-muted/40 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setValue("isCustomPackage", false, { shouldValidate: true })}
+                    className={`rounded px-2.5 py-1 font-medium transition ${
+                      !isCustomPackage ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"
+                    }`}
+                  >
+                    Select Package
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValue("isCustomPackage", true, { shouldValidate: true });
+                      setValue("packageId", "");
+                    }}
+                    className={`rounded px-2.5 py-1 font-medium transition ${
+                      isCustomPackage ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"
+                    }`}
+                  >
+                    Custom Package
+                  </button>
+                </div>
+              )}
+            </div>
+            {booking && !booking.isCustomPackage && booking.packageId ? (
               <p className="text-sm font-medium">{booking.packageName}</p>
+            ) : isCustomPackage ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Input
+                    id="customPackageName"
+                    placeholder="Enter custom package name"
+                    {...register("customPackageName")}
+                  />
+                  <Err m={errors.customPackageName?.message} />
+                </div>
+                <div className="space-y-1">
+                  <Input
+                    id="destination"
+                    placeholder="Destination (optional)"
+                    {...register("destination")}
+                  />
+                  <Err m={errors.destination?.message} />
+                </div>
+              </div>
             ) : (
               <>
                 <select
@@ -213,7 +301,7 @@ export function BookingForm({
             <Input id="title" placeholder="e.g. Bali, 12 Nov batch" {...register("title")} />
             <Err m={errors.title?.message} />
           </div>
-          <div className="space-y-2 sm:col-span-2">
+          <div className="space-y-2">
             <Label htmlFor="contactName">Booked person name (required)</Label>
             <Input
               id="contactName"
@@ -223,6 +311,44 @@ export function BookingForm({
               {...register("contactName")}
             />
             <Err m={errors.contactName?.message} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="contactPhoneNum">Booked person phone (required)</Label>
+            <div className="flex gap-2">
+              <select
+                aria-label="Country code"
+                value={countryCode}
+                onChange={(e) => {
+                  const nextCode = e.target.value;
+                  setCountryCode(nextCode);
+                  setValue("contactPhone", mobileNum.trim() ? `${nextCode} ${mobileNum.trim()}` : "", {
+                    shouldValidate: true,
+                    shouldDirty: true,
+                  });
+                }}
+                className="border-input bg-background h-9 w-24 shrink-0 rounded-md border px-2 text-sm"
+              >
+                {COUNTRY_CODES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <Input
+                id="contactPhoneNum"
+                type="tel"
+                autoComplete="tel-national"
+                placeholder="Mobile number"
+                value={mobileNum}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMobileNum(val);
+                  setValue("contactPhone", val.trim() ? `${countryCode} ${val.trim()}` : "", {
+                    shouldValidate: true,
+                    shouldDirty: true,
+                  });
+                }}
+              />
+            </div>
+            <Err m={errors.contactPhone?.message} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="travelStart">Travel starts</Label>
@@ -245,27 +371,62 @@ export function BookingForm({
 
       <Card>
         <CardHeader>
-          <CardTitle>Group size</CardTitle>
-          <CardDescription>Set the number of persons for this booking.</CardDescription>
+          <CardTitle>Group size &amp; booking slots</CardTitle>
+          <CardDescription>
+            Set the number of persons and total available slots (max {HARD_LIMIT}).
+          </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="minPersons">Number of persons</Label>
-            <Input
-              id="minPersons"
-              type="number"
-              min={1}
-              {...register("minPersons", {
-                valueAsNumber: true,
-                onChange: (e) => {
-                  const val = Number(e.target.value);
-                  if (!Number.isNaN(val) && val >= 1) {
-                    setValue("maxPersons", val);
-                  }
-                },
-              })}
-            />
-            <Err m={errors.minPersons?.message} />
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="minPersons">Number of persons</Label>
+              <Input
+                id="minPersons"
+                type="number"
+                min={1}
+                max={HARD_LIMIT}
+                {...register("minPersons", {
+                  valueAsNumber: true,
+                  onChange: (e) => {
+                    const val = Number(e.target.value);
+                    if (!Number.isNaN(val) && val >= 1) {
+                      const currentMax = getValues("maxPersons") || 0;
+                      if (currentMax < val) {
+                        setValue("maxPersons", val, { shouldValidate: true });
+                      }
+                    }
+                  },
+                })}
+              />
+              <Err m={errors.minPersons?.message} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="maxPersons">Total booking slots</Label>
+              <Input
+                id="maxPersons"
+                type="number"
+                min={Math.max(watchedMinPersons, filledSlots)}
+                max={HARD_LIMIT}
+                {...register("maxPersons", { valueAsNumber: true })}
+              />
+              <Err m={errors.maxPersons?.message} />
+            </div>
+          </div>
+          <div className="grid gap-3 rounded-lg border bg-muted/40 p-3 text-xs sm:grid-cols-3">
+            <div>
+              <span className="text-muted-foreground block">Persons being booked</span>
+              <span className="font-semibold text-foreground">{watchedMinPersons}</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground block">Available slots</span>
+              <span className="font-semibold text-foreground">
+                {availableSlots} / {watchedMaxPersons}
+              </span>
+            </div>
+            <div>
+              <span className="text-muted-foreground block">Remaining max capacity</span>
+              <span className="font-semibold text-foreground">{remainingCapacity}</span>
+            </div>
           </div>
         </CardContent>
       </Card>

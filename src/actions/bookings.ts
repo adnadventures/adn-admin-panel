@@ -70,13 +70,26 @@ export async function createBooking(input: unknown): Promise<Result> {
     const vendorSummaries = await resolveBookingVendors(d.vendorIds);
     const id = await adminDb.runTransaction(async (tx) => {
       const year = todayIST().slice(0, 4);
-      const pkgRef = adminDb.collection(COL.packages).doc(d.packageId);
       const counterRef = adminDb.collection(COL.counters).doc(`booking-${year}`);
-      const [pkgSnap, counterSnap] = await Promise.all([tx.get(pkgRef), tx.get(counterRef)]);
 
-      const pkg = pkgSnap.data();
-      if (!pkgSnap.exists || !pkg || pkg.isDeleted) throw new UserError("Package not found");
-      if (pkg.status !== "active") throw new UserError("Only Active packages can be booked");
+      let packageId = "";
+      let packageName = d.customPackageName.trim();
+      let destination = d.destination.trim();
+      let currency: "INR" | "USD" | "EUR" | "GBP" | "AED" | "SGD" | "THB" | "MYR" = "INR";
+
+      const counterSnap = await tx.get(counterRef);
+
+      if (!d.isCustomPackage) {
+        const pkgRef = adminDb.collection(COL.packages).doc(d.packageId);
+        const pkgSnap = await tx.get(pkgRef);
+        const pkg = pkgSnap.data();
+        if (!pkgSnap.exists || !pkg || pkg.isDeleted) throw new UserError("Package not found");
+        if (pkg.status !== "active") throw new UserError("Only Active packages can be booked");
+        packageId = d.packageId;
+        packageName = pkg.name ?? "";
+        destination = d.destination.trim() || pkg.destination || "";
+        currency = pkg.price?.currency ?? "INR";
+      }
 
       const n = ((counterSnap.data()?.value as number | undefined) ?? 0) + 1;
       const bookingNo = `ADN-B-${year}-${String(n).padStart(4, "0")}`;
@@ -87,11 +100,13 @@ export async function createBooking(input: unknown): Promise<Result> {
         bookingNo,
         title: d.title,
         contactName: d.contactName,
+        contactPhone: d.contactPhone,
         searchName: toSearchName(d.title),
-        packageId: d.packageId,
-        packageName: pkg.name ?? "",
-        destination: pkg.destination ?? "",
-        currency: pkg.price?.currency ?? "INR",
+        packageId,
+        packageName,
+        isCustomPackage: Boolean(d.isCustomPackage),
+        destination,
+        currency,
         travelStart: d.travelStart,
         travelEnd: d.travelEnd,
         closeDate: d.closeDate,
@@ -172,6 +187,14 @@ export async function updateBooking(id: string, input: unknown): Promise<Result>
       tx.update(ref, {
         title: d.title,
         contactName: d.contactName,
+        contactPhone: d.contactPhone,
+        ...(d.isCustomPackage
+          ? {
+              packageName: d.customPackageName.trim(),
+              destination: d.destination.trim(),
+              isCustomPackage: true,
+            }
+          : {}),
         searchName: toSearchName(d.title),
         travelStart: d.travelStart,
         travelEnd: d.travelEnd,

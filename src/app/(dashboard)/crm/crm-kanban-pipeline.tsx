@@ -79,6 +79,7 @@ interface CrmKanbanPipelineProps {
   initialEmployees?: CrmEmployee[];
   initialActivities?: CrmActivity[];
   initialOrderSources?: Array<{ id: string; name: string }>;
+  isEmployeeView?: boolean;
 }
 
 function getNormalizedDateStr(dateStr?: string): string {
@@ -191,6 +192,7 @@ export function CrmKanbanPipeline({
   initialEmployees = [],
   initialActivities = [],
   initialOrderSources = [],
+  isEmployeeView = false,
 }: CrmKanbanPipelineProps) {
   const router = useRouter();
   const [stages, setStages] = React.useState<CrmStage[]>(initialStages);
@@ -887,74 +889,78 @@ export function CrmKanbanPipeline({
 
           {/* Right group in First Row: 6. Employee Filter, 7. Date Filter, 8. New Button */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* 6. Employee Filter Dropdown */}
-            <div className="w-36 sm:w-44 shrink-0">
-              <Select
-                value={selectedEmployee}
-                onValueChange={(val: string | null) => setSelectedEmployee(val || "all")}
-              >
-                <SelectTrigger className="h-8 text-xs bg-muted/40 border-border/60 focus:bg-background">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <Users className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    <span className="truncate">{selectedEmployeeLabel}</span>
-                  </div>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all" className="text-xs">
-                    <div className="flex items-center gap-2">
-                      <div className="h-5 w-5 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[10px] font-semibold">
-                        All
+            {/* 6. Employee Filter Dropdown (hidden for employee role) */}
+            {!isEmployeeView && (
+              <>
+                <div className="w-36 sm:w-44 shrink-0">
+                  <Select
+                    value={selectedEmployee}
+                    onValueChange={(val: string | null) => setSelectedEmployee(val || "all")}
+                  >
+                    <SelectTrigger className="h-8 text-xs bg-muted/40 border-border/60 focus:bg-background">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <Users className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                        <span className="truncate">{selectedEmployeeLabel}</span>
                       </div>
-                      <span>All Employees</span>
-                    </div>
-                  </SelectItem>
-                  {employees.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-muted-foreground">
-                      No employees available
-                    </div>
-                  ) : (
-                    employees.map((emp) => {
-                      const displayName = emp.name?.trim() || "Name unavailable";
-                      const initials = displayName
-                        .split(" ")
-                        .map((n) => n[0])
-                        .slice(0, 2)
-                        .join("")
-                        .toUpperCase() || "EM";
-                      return (
-                        <SelectItem key={emp.uid} value={emp.uid} className="text-xs">
-                          <div className="flex items-center gap-2">
-                            <Avatar className="h-5 w-5 text-[10px]">
-                              {emp.photoURL && (
-                                <AvatarImage src={emp.photoURL} alt={displayName} />
-                              )}
-                              <AvatarFallback className="text-[9px] bg-muted font-medium">
-                                {initials}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="truncate">{displayName}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all" className="text-xs">
+                        <div className="flex items-center gap-2">
+                          <div className="h-5 w-5 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[10px] font-semibold">
+                            All
                           </div>
-                        </SelectItem>
-                      );
-                    })
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
+                          <span>All Employees</span>
+                        </div>
+                      </SelectItem>
+                      {employees.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-muted-foreground">
+                          No employees available
+                        </div>
+                      ) : (
+                        employees.map((emp) => {
+                          const displayName = emp.name?.trim() || "Name unavailable";
+                          const initials = displayName
+                            .split(" ")
+                            .map((n) => n[0])
+                            .slice(0, 2)
+                            .join("")
+                            .toUpperCase() || "EM";
+                          return (
+                            <SelectItem key={emp.uid} value={emp.uid} className="text-xs">
+                              <div className="flex items-center gap-2">
+                                <Avatar className="h-5 w-5 text-[10px]">
+                                  {emp.photoURL && (
+                                    <AvatarImage src={emp.photoURL} alt={displayName} />
+                                  )}
+                                  <AvatarFallback className="text-[9px] bg-muted font-medium">
+                                    {initials}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <span className="truncate">{displayName}</span>
+                              </div>
+                            </SelectItem>
+                          );
+                        })
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            {/* Clear Button next to Employee Filter */}
-            {selectedEmployee !== "all" && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setSelectedEmployee("all")}
-                className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground border-border/60 gap-1 shrink-0"
-                title="Clear Employee Filter"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span className="hidden xl:inline">Clear</span>
-              </Button>
+                {/* Clear Button next to Employee Filter */}
+                {selectedEmployee !== "all" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedEmployee("all")}
+                    className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground border-border/60 gap-1 shrink-0"
+                    title="Clear Employee Filter"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">Clear</span>
+                  </Button>
+                )}
+              </>
             )}
 
             {/* 7. Date Filter */}

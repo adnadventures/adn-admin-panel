@@ -2,11 +2,27 @@
 
 import React from 'react';
 import {
+  defaultAirplaneDetails,
+  defaultBusDetails,
   defaultTrainDetails,
+  isPageVisible,
+  type AirplaneDetails,
   type BrochureData,
+  type BusDetails,
   type DayItinerary,
   type TrainLegDetails,
+  type TransportType,
 } from '@/lib/package-builder/brochure-defaults';
+
+const PageWatermark = ({ logo }: { logo?: string | null }) => (
+  <img
+    src={logo || '/adn-logo.png'}
+    alt=""
+    aria-hidden="true"
+    crossOrigin="anonymous"
+    className="page-watermark"
+  />
+);
 
 const PageHeader = ({
   logo,
@@ -89,7 +105,7 @@ const ImgOrPlaceholder = ({
   );
 
 /* ============ PAGE 1: COVER ============ */
-export function CoverPage({ d }: { d: BrochureData }) {
+export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
   const destText = (c.destination || 'KASHMIR').toUpperCase();
   const destLen = destText.length;
@@ -110,6 +126,7 @@ export function CoverPage({ d }: { d: BrochureData }) {
       <div className="cover-gradient" />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
         <PageHeader
           logo={c.logo}
@@ -127,11 +144,6 @@ export function CoverPage({ d }: { d: BrochureData }) {
           }
         />
 
-        <div className="cover-pills">
-          <span className="pill-date">{c.tagline || 'Explore With ADN'}</span>
-          <span className="pill-seats">Limited Seats Available!</span>
-        </div>
-
         <div className="cover-hero">
           <div className="cover-eyebrow">Golden Hour Escape</div>
           <h1
@@ -142,6 +154,10 @@ export function CoverPage({ d }: { d: BrochureData }) {
           </h1>
           <div className="cover-subtitle">GROUP TRIP</div>
           <div className="cover-duration">{durationLabel}</div>
+          <div className="cover-pills">
+            <span className="pill-date">{c.tagline || 'Explore With ADN'}</span>
+            <span className="pill-seats">Limited Seats Available!</span>
+          </div>
         </div>
 
         <div className="cover-bottom-panel">
@@ -178,7 +194,7 @@ export function CoverPage({ d }: { d: BrochureData }) {
           </div>
         </div>
 
-        <PageFooter d={d} pageNum={1} light />
+        <PageFooter d={d} pageNum={pageNum} />
       </div>
     </section>
   );
@@ -194,7 +210,7 @@ const BENTO_ICONS = [
   <svg key="5" className="icon" style={{ color: '#9333EA' }} viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>,
 ];
 
-export function WhyPage({ d }: { d: BrochureData }) {
+export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
   const baseRate = d.priceRows[0]?.rate || '₹16,500';
   return (
@@ -216,11 +232,11 @@ export function WhyPage({ d }: { d: BrochureData }) {
         />
       </svg>
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
         <PageHeader logo={c.logo} tag="Why ADN Adventures" />
 
         <div className="section-head">
-          <div className="section-kicker">The ADN Difference</div>
           <h2 className="section-title">Why Travel With Us?</h2>
         </div>
 
@@ -296,7 +312,7 @@ export function WhyPage({ d }: { d: BrochureData }) {
           ))}
         </div>
 
-        <PageFooter d={d} pageNum={2} />
+        <PageFooter d={d} pageNum={pageNum} />
       </div>
     </section>
   );
@@ -342,11 +358,11 @@ export function DayPage({
       />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
         <PageHeader logo={d.cover.logo} tag={`Day ${day.dayNumber} Itinerary`} />
 
         <div className="section-head">
-          <div className="section-kicker">Curated Experience</div>
           <h2 className="section-title" style={{ fontSize: 32 }}>
             {title || 'Day-wise Itinerary'}
           </h2>
@@ -432,46 +448,12 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
       />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
         <PageHeader logo={d.cover.logo} tag="Inclusions & Exclusions" />
 
         <div className="section-head">
-          <div className="section-kicker">What&apos;s Covered</div>
           <h2 className="section-title">Inclusions &amp; Exclusions</h2>
-        </div>
-
-        <div className="inc-pills">
-          <div className="inc-pill">
-            <svg className="icon" style={{ color: '#0D9488' }} viewBox="0 0 24 24">
-              <path d="M3 21h18M5 21V7l7-4 7 4v14" />
-            </svg>
-            <span>Stay</span>
-          </div>
-          <div className="inc-pill">
-            <svg className="icon" style={{ color: '#F97316' }} viewBox="0 0 24 24">
-              <path d="M5 17h14M6 17V9a2 2 0 0 1 2-2h8l3 4v6" />
-            </svg>
-            <span>Transport</span>
-          </div>
-          <div className="inc-pill">
-            <svg className="icon" style={{ color: '#BE185D' }} viewBox="0 0 24 24">
-              <path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" />
-            </svg>
-            <span>Meals</span>
-          </div>
-          <div className="inc-pill">
-            <svg className="icon" style={{ color: '#1B1464' }} viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="10" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <span>Sightseeing</span>
-          </div>
-          <div className="inc-pill">
-            <svg className="icon" style={{ color: '#059669' }} viewBox="0 0 24 24">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            </svg>
-            <span>Assistance</span>
-          </div>
         </div>
 
         <div className="inc-exc-cols">
@@ -515,8 +497,6 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
 /* ============ PACKAGE PRICE (.page-7) ============ */
 export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
-  const mainRate = d.priceRows[0]?.rate || '₹16,500';
-  const mainPersons = d.priceRows[0]?.persons || 'Per Person';
 
   return (
     <section className="brochure-page page page-7">
@@ -530,6 +510,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
       />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
         <PageHeader logo={c.logo} tag="Package Price" />
 
@@ -551,77 +532,54 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
           </h2>
         </div>
 
-        <div className="price-hero-card">
-          <div
-            style={{
-              fontSize: 13,
-              fontWeight: 800,
-              letterSpacing: '0.22em',
-              textTransform: 'uppercase',
-              color: '#FEF08A',
-            }}
-          >
-            Total Package Price
-          </div>
-          <div className="price-giant">{mainRate}</div>
-          <div
-            style={{
-              fontSize: 15,
-              fontWeight: 700,
-              letterSpacing: '0.18em',
-              textTransform: 'uppercase',
-              opacity: 0.95,
-            }}
-          >
-            {mainPersons}
-          </div>
-
-          <div className="price-chips-row">
-            <div className="price-chip">
-              <div className="chip-lbl">Advance Booking</div>
-              <div className="chip-val">{d.advancePct}%</div>
-              <div className="chip-sub">Confirm your seat for the trip</div>
-            </div>
-            <div className="price-chip">
-              <div className="chip-lbl">Duration</div>
-              <div className="chip-val">
-                {c.nights}N / {c.days}D
-              </div>
-              <div className="chip-sub">{c.tagline || 'Complete Tour Package'}</div>
-            </div>
-          </div>
-        </div>
-
-        {d.priceRows.length > 0 && (
-          <div className="terms-card" style={{ marginTop: 16, flex: 'none', padding: '14px 18px' }}>
-            <table className="charges-table" style={{ margin: 0 }}>
-              <thead>
-                <tr>
-                  <th>Persons</th>
-                  <th>Rate</th>
-                  <th>Rooms</th>
-                  <th>Vehicle</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.priceRows.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      <strong>{r.persons}</strong>
-                    </td>
-                    <td>
-                      <strong style={{ color: '#BE185D' }}>{r.rate}</strong>
-                    </td>
-                    <td>{r.rooms}</td>
-                    <td>{r.vehicle}</td>
+        <div className="price-page-stack">
+          {d.priceRows.length > 0 && (
+            <div className="terms-card price-table-card">
+              <table className="charges-table" style={{ margin: 0 }}>
+                <thead>
+                  <tr>
+                    <th>Persons</th>
+                    <th>Rate</th>
+                    <th>Rooms</th>
+                    <th>Vehicle</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody>
+                  {d.priceRows.map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        <strong>{r.persons}</strong>
+                      </td>
+                      <td>
+                        <strong style={{ color: '#BE185D' }}>{r.rate}</strong>
+                      </td>
+                      <td>{r.rooms}</td>
+                      <td>{r.vehicle}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-        <div className="price-highlights-grid">
+          <div className="price-hero-card">
+            <div className="price-chips-row" style={{ marginTop: 0 }}>
+              <div className="price-chip">
+                <div className="chip-lbl">Advance Booking</div>
+                <div className="chip-val">{d.advancePct}%</div>
+                <div className="chip-sub">Confirm your seat for the trip</div>
+              </div>
+              <div className="price-chip">
+                <div className="chip-lbl">Duration</div>
+                <div className="chip-val">
+                  {c.nights}N / {c.days}D
+                </div>
+                <div className="chip-sub">{c.tagline || 'Complete Tour Package'}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="price-highlights-grid">
           <div className="price-hl">
             <svg className="icon" style={{ color: '#F97316' }} viewBox="0 0 24 24">
               <rect x="4" y="3" width="16" height="14" rx="3" />
@@ -641,6 +599,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
             </svg>
             <span>24/7 Trip Support</span>
           </div>
+        </div>
         </div>
 
         <PageFooter d={d} pageNum={pageNum} />
@@ -665,11 +624,11 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
       />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
         <PageHeader logo={d.cover.logo} tag="Our Happy Travellers" />
 
         <div className="section-head">
-          <div className="section-kicker">Memories Made With ADN</div>
           <h2 className="section-title">Our Happy Travellers</h2>
         </div>
 
@@ -715,33 +674,45 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
       />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
-        <PageHeader logo={d.cover.logo} tag="Terms & Conditions" />
+        <PageHeader logo={d.cover.logo} tag="Terms & Policies" />
 
         <div className="section-head">
-          <div className="section-kicker">Booking Guidelines</div>
-          <h2 className="section-title">Terms &amp; Conditions</h2>
+          <h2 className="section-title">Terms &amp; Policies</h2>
         </div>
 
-        <div className="terms-card">
+        <div className="terms-card" style={{ gap: 18, padding: '22px 24px' }}>
           <div>
+            <div
+              style={{
+                fontSize: 12.5,
+                fontWeight: 800,
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+                color: '#1B1464',
+                marginBottom: 8,
+              }}
+            >
+              General Terms &amp; Conditions
+            </div>
             <div
               style={{
                 background: 'linear-gradient(135deg, #FEF3C7, #FFEDD5)',
                 border: '1px solid rgba(212, 175, 55, 0.5)',
-                borderRadius: 16,
-                padding: '12px 16px',
-                fontSize: 13,
+                borderRadius: 14,
+                padding: '10px 14px',
+                fontSize: 12.5,
                 fontWeight: 700,
                 color: '#1B1464',
-                marginBottom: 14,
+                marginBottom: 10,
               }}
             >
               Booking Confirmation: An advance payment of <strong>{d.advancePct}%</strong> is required to confirm your seat.
             </div>
 
             {d.paymentCharges.length > 0 && (
-              <table className="charges-table">
+              <table className="charges-table" style={{ margin: '6px 0 10px' }}>
                 <thead>
                   <tr>
                     <th>Payment Window</th>
@@ -760,69 +731,71 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                 </tbody>
               </table>
             )}
-          </div>
 
-          <ul className="terms-bullets">
-            {d.terms.map((t) => (
-              <li key={t.id}>{t.text}</li>
-            ))}
-          </ul>
-        </div>
-
-        <PageFooter d={d} pageNum={pageNum} />
-      </div>
-    </section>
-  );
-}
-
-/* ============ CANCELLATION POLICY ============ */
-export function CancelPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
-  return (
-    <section className="brochure-page page page-10">
-      <div
-        className="blob"
-        style={{ width: 360, height: 360, background: 'rgba(236,72,153,0.22)', top: -80, right: -60 }}
-      />
-      <div
-        className="blob"
-        style={{ width: 320, height: 320, background: 'rgba(56,189,248,0.16)', bottom: 40, left: -80 }}
-      />
-      <div className="grain-overlay" />
-
-      <div className="page-inner">
-        <PageHeader logo={d.cover.logo} tag="Cancellation Policy" />
-
-        <div className="section-head">
-          <div className="section-kicker">Policy &amp; Notes</div>
-          <h2 className="section-title">Cancellation Policy</h2>
-        </div>
-
-        <div className="cancel-card">
-          <h3 style={{ fontSize: 20, fontWeight: 800, color: '#DC2626', margin: 0 }}>
-            Cancellation Rules
-          </h3>
-          <div className="cancel-grid">
-            {d.cancellation.map((x, idx) => (
-              <div key={x.id} className="cancel-item">
-                <span className="cancel-num">{idx + 1}</span>
-                <span>{x.text}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {d.priceNotes.length > 0 && (
-          <div className="cancel-card" style={{ marginTop: 18 }}>
-            <h3 style={{ fontSize: 20, fontWeight: 800, color: '#1B1464', margin: 0 }}>
-              Important Price Notes
-            </h3>
-            <ul className="terms-bullets" style={{ marginTop: 12 }}>
-              {d.priceNotes.map((n) => (
-                <li key={n.id}>{n.text}</li>
+            <ul className="terms-bullets" style={{ marginTop: 10 }}>
+              {d.terms.map((t) => (
+                <li key={t.id}>{t.text}</li>
               ))}
             </ul>
           </div>
-        )}
+
+          {d.cancellation.length > 0 && (
+            <div
+              style={{
+                borderTop: '1px dashed rgba(203, 213, 225, 0.9)',
+                paddingTop: 12,
+              }}
+            >
+              <h3
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em',
+                  color: '#DC2626',
+                  margin: 0,
+                }}
+              >
+                Cancellation Policies
+              </h3>
+              <div className="cancel-grid" style={{ marginTop: 8, gap: '10px 16px' }}>
+                {d.cancellation.map((x, idx) => (
+                  <div key={x.id} className="cancel-item" style={{ fontSize: 11.8, lineHeight: 1.38 }}>
+                    <span className="cancel-num">{idx + 1}</span>
+                    <span>{x.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {d.priceNotes.length > 0 && (
+            <div
+              style={{
+                borderTop: '1px dashed rgba(203, 213, 225, 0.9)',
+                paddingTop: 10,
+              }}
+            >
+              <h3
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em',
+                  color: '#1B1464',
+                  margin: '0 0 6px',
+                }}
+              >
+                Important Price Notes
+              </h3>
+              <ul className="terms-bullets">
+                {d.priceNotes.map((n) => (
+                  <li key={n.id}>{n.text}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
 
         <PageFooter d={d} pageNum={pageNum} />
       </div>
@@ -845,6 +818,7 @@ export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
       />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner">
         <PageHeader logo={d.cover.logo} tag="Payment & Booking" />
 
@@ -890,7 +864,7 @@ export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
                 <label>Phone No.</label>
                 <span>{p.phone}</span>
               </div>
-              <div className="bank-field" style={{ gridColumn: 'span 2' }}>
+              <div className="bank-field" style={{ gridColumn: '1 / -1' }}>
                 <label>UPI / GPay</label>
                 <span style={{ color: '#1B1464' }}>{p.upi}</span>
               </div>
@@ -949,12 +923,26 @@ function TrainTicketCard({
   isReturn?: boolean;
 }) {
   const trainDisplay = [leg.trainNumber, leg.trainName].filter(Boolean).join(' – ');
+  const stationRoute = [leg.fromStation, leg.toStation].filter(Boolean).join(' → ');
+  const coachSeat = [
+    leg.coachNumber ? `Coach ${leg.coachNumber}` : '',
+    leg.seatNumber ? `Seat/Berth ${leg.seatNumber}` : '',
+  ].filter(Boolean).join(' · ');
   const metaItems = [
-    trainDisplay ? { label: 'Train Number', value: trainDisplay } : null,
-    leg.departureStation ? { label: 'Departure', value: leg.departureStation } : null,
+    leg.passengerName ? { label: 'Passenger Name', value: leg.passengerName } : null,
+    leg.pnrNumber ? { label: 'PNR Number', value: leg.pnrNumber } : null,
+    trainDisplay ? { label: 'Train', value: trainDisplay } : null,
+    stationRoute ? { label: 'Route', value: stationRoute } : null,
+    leg.journeyDate ? { label: 'Journey Date', value: leg.journeyDate } : null,
+    leg.departureStation ? { label: 'Departure Station', value: leg.departureStation } : null,
     leg.departureTime ? { label: 'Departure Time', value: leg.departureTime } : null,
-    leg.trainClass ? { label: 'Class', value: leg.trainClass } : null,
-    leg.ticketInfo ? { label: 'Ticket', value: leg.ticketInfo } : null,
+    leg.arrivalTime ? { label: 'Arrival Time', value: leg.arrivalTime } : null,
+    leg.boardingStation ? { label: 'Boarding Station', value: leg.boardingStation } : null,
+    leg.boardingTime ? { label: 'Boarding Time', value: leg.boardingTime } : null,
+    leg.trainClass ? { label: 'Travel Class', value: leg.trainClass } : null,
+    coachSeat ? { label: 'Coach & Seat', value: coachSeat } : null,
+    leg.ticketStatus ? { label: 'Ticket Status', value: leg.ticketStatus } : null,
+    leg.ticketInfo ? { label: 'Ticket Info', value: leg.ticketInfo } : null,
   ].filter((x): x is { label: string; value: string } => x !== null);
 
   return (
@@ -992,6 +980,11 @@ function TrainTicketCard({
                 <span>{m.value}</span>
               </div>
             ))}
+          </div>
+        )}
+        {leg.additionalInfo && (
+          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 10, paddingTop: 8, borderTop: '1px dashed #CBD5E1' }}>
+            {leg.additionalInfo}
           </div>
         )}
       </div>
@@ -1053,11 +1046,210 @@ function TrainTicketCard({
   );
 }
 
+function AirplaneTicketCard({ flight }: { flight: AirplaneDetails }) {
+  const metaItems = [
+    flight.passengerName ? { label: 'Passenger Name', value: flight.passengerName } : null,
+    flight.pnr ? { label: 'PNR / Booking Ref', value: flight.pnr } : null,
+    flight.departureDate ? { label: 'Departure Date', value: flight.departureDate } : null,
+    flight.departureTime ? { label: 'Departure Time', value: flight.departureTime } : null,
+    flight.arrivalDate ? { label: 'Arrival Date', value: flight.arrivalDate } : null,
+    flight.arrivalTime ? { label: 'Arrival Time', value: flight.arrivalTime } : null,
+    flight.terminal ? { label: 'Terminal', value: flight.terminal } : null,
+    flight.gate ? { label: 'Gate', value: flight.gate } : null,
+    flight.seatNumber ? { label: 'Seat Number', value: flight.seatNumber } : null,
+    flight.cabinClass ? { label: 'Cabin Class', value: flight.cabinClass } : null,
+    flight.baggageAllowance ? { label: 'Baggage Allowance', value: flight.baggageAllowance } : null,
+    flight.status ? { label: 'Booking Status', value: flight.status } : null,
+  ].filter((x): x is { label: string; value: string } => x !== null);
+
+  return (
+    <div className="ticket-card">
+      <div className="ticket-main">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {flight.airlineLogo && (
+              <img
+                src={flight.airlineLogo}
+                alt={flight.airlineName || 'Airline Logo'}
+                crossOrigin="anonymous"
+                style={{ height: 28, width: 'auto', maxWidth: 80, objectFit: 'contain', borderRadius: 6 }}
+              />
+            )}
+            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#1B1464' }}>
+              {flight.airlineName || 'Flight Boarding Pass'}
+            </div>
+          </div>
+          {flight.flightNumber && (
+            <span style={{ fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 999, background: '#EEF2FF', color: '#1B1464' }}>
+              {flight.flightNumber}
+            </span>
+          )}
+        </div>
+
+        {(flight.fromAirport || flight.toAirport) && (
+          <div className="ticket-route" style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>{flight.fromAirport || 'Origin'}</span>
+            <span style={{ color: '#D4AF37', fontSize: 18 }}>✈</span>
+            <span>{flight.toAirport || 'Destination'}</span>
+          </div>
+        )}
+
+        {metaItems.length > 0 && (
+          <div className="ticket-meta-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            {metaItems.map((m) => (
+              <div key={m.label} className="ticket-meta-item">
+                <label>{m.label}</label>
+                <span>{m.value}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {flight.additionalInfo && (
+          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 12, paddingTop: 10, borderTop: '1px dashed #CBD5E1' }}>
+            {flight.additionalInfo}
+          </div>
+        )}
+      </div>
+
+      <div className="ticket-stub">
+        <div className="ticket-notch-top" />
+        <div className="ticket-notch-bottom" />
+        <div>
+          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', opacity: 0.78 }}>
+            Air Boarding Pass
+          </div>
+          {(flight.fromAirport || flight.toAirport) && (
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 900, marginTop: 6, lineHeight: 1.2 }}>
+              {[flight.fromAirport, flight.toAirport].filter(Boolean).join(' → ')}
+            </div>
+          )}
+        </div>
+        <div style={{ marginTop: 14 }}>
+          {flight.flightNumber && (
+            <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.92 }}>Flight {flight.flightNumber}</div>
+          )}
+          {flight.seatNumber && (
+            <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.88 }}>Seat {flight.seatNumber}</div>
+          )}
+          {flight.status && (
+            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#FDE68A', marginTop: 4 }}>
+              {flight.status}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BusTicketCard({ bus }: { bus: BusDetails }) {
+  const metaItems = [
+    bus.passengerName ? { label: 'Passenger Name', value: bus.passengerName } : null,
+    bus.ticketNumber ? { label: 'Ticket Number', value: bus.ticketNumber } : null,
+    bus.pnr ? { label: 'Booking Ref / PNR', value: bus.pnr } : null,
+    bus.journeyDate ? { label: 'Journey Date', value: bus.journeyDate } : null,
+    bus.boardingTime ? { label: 'Boarding Time', value: bus.boardingTime } : null,
+    bus.arrivalTime ? { label: 'Arrival Time', value: bus.arrivalTime } : null,
+    bus.boardingPoint ? { label: 'Boarding Point', value: bus.boardingPoint } : null,
+    bus.droppingPoint ? { label: 'Dropping Point', value: bus.droppingPoint } : null,
+    bus.busType ? { label: 'Bus Type', value: bus.busType } : null,
+    bus.seatNumber ? { label: 'Seat Number', value: bus.seatNumber } : null,
+    bus.boardingAddress ? { label: 'Boarding Address', value: bus.boardingAddress } : null,
+    bus.contactInfo ? { label: 'Contact Info', value: bus.contactInfo } : null,
+  ].filter((x): x is { label: string; value: string } => x !== null);
+
+  return (
+    <div className="ticket-card">
+      <div className="ticket-main">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {bus.operatorLogo && (
+              <img
+                src={bus.operatorLogo}
+                alt={bus.operatorName || 'Bus Operator Logo'}
+                crossOrigin="anonymous"
+                style={{ height: 28, width: 'auto', maxWidth: 80, objectFit: 'contain', borderRadius: 6 }}
+              />
+            )}
+            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#0D9488' }}>
+              {bus.operatorName || 'Bus Coach Ticket'}
+            </div>
+          </div>
+          {bus.busType && (
+            <span style={{ fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 999, background: '#CCFBF1', color: '#0F766E' }}>
+              {bus.busType}
+            </span>
+          )}
+        </div>
+
+        {(bus.fromLocation || bus.toLocation) && (
+          <div className="ticket-route" style={{ marginTop: 10 }}>
+            {[bus.fromLocation, bus.toLocation].filter(Boolean).join(' → ')}
+          </div>
+        )}
+
+        {metaItems.length > 0 && (
+          <div className="ticket-meta-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            {metaItems.map((m) => (
+              <div key={m.label} className="ticket-meta-item">
+                <label>{m.label}</label>
+                <span>{m.value}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {bus.additionalInfo && (
+          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 12, paddingTop: 10, borderTop: '1px dashed #CBD5E1' }}>
+            {bus.additionalInfo}
+          </div>
+        )}
+      </div>
+
+      <div className="ticket-stub ticket-stub--teal">
+        <div className="ticket-notch-top" />
+        <div className="ticket-notch-bottom" />
+        <div>
+          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', opacity: 0.78 }}>
+            Bus Ticket
+          </div>
+          {(bus.fromLocation || bus.toLocation) && (
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 900, marginTop: 6, lineHeight: 1.2 }}>
+              {[bus.fromLocation, bus.toLocation].filter(Boolean).join(' → ')}
+            </div>
+          )}
+        </div>
+        <div style={{ marginTop: 14 }}>
+          {bus.ticketNumber && (
+            <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.92 }}>Ticket #{bus.ticketNumber}</div>
+          )}
+          {bus.seatNumber && (
+            <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.88 }}>Seat {bus.seatNumber}</div>
+          )}
+          {bus.journeyDate && (
+            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#FDE68A', marginTop: 4 }}>
+              {bus.journeyDate}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
   const t = d.train ?? defaultTrainDetails();
+  const mode: TransportType = t.transportType ?? 'train';
   const hasReturnCard = Boolean(
     t.dayRange || t.dayLabel || t.journeyTitle || t.journeyPoints.length > 0,
   );
+  const kickerLabel =
+    mode === 'airplane'
+      ? 'Flight Boarding Pass'
+      : mode === 'bus'
+        ? 'Coach & Bus Ticket'
+        : 'Rail Boarding Passes';
 
   return (
     <section className="brochure-page page page-6">
@@ -1071,10 +1263,11 @@ export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
       />
       <div className="grain-overlay" />
 
+      <PageWatermark logo={d.cover.logo} />
       <div className="page-inner" style={{ gap: 14 }}>
-        <PageHeader logo={d.cover.logo} tag="Return & Train Details" />
+        <PageHeader logo={d.cover.logo} tag="Transport Information" />
 
-        {hasReturnCard && (
+        {mode === 'train' && hasReturnCard && (
           <div className="itin-card" style={{ padding: '18px 22px' }}>
             {(t.dayRange || t.dayLabel) && (
               <div className="day-badge-row">
@@ -1101,14 +1294,26 @@ export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         )}
 
         <div className="section-head" style={{ marginBottom: 4 }}>
-          <div className="section-kicker">Rail Boarding Passes</div>
+          {mode !== 'airplane' && <div className="section-kicker">{kickerLabel}</div>}
           <h2 className="section-title" style={{ fontSize: 34 }}>
-            Train Ticket Information
+            Transport Information
           </h2>
         </div>
 
-        <TrainTicketCard leg={t.onward} journeyLabel="Onward Journey" />
-        <TrainTicketCard leg={t.returnLeg} journeyLabel="Return Journey" isReturn />
+        {mode === 'airplane' && (
+          <AirplaneTicketCard flight={t.airplane ?? defaultAirplaneDetails()} />
+        )}
+
+        {mode === 'bus' && (
+          <BusTicketCard bus={t.bus ?? defaultBusDetails()} />
+        )}
+
+        {mode === 'train' && (
+          <>
+            <TrainTicketCard leg={t.onward} journeyLabel="Onward Journey" />
+            <TrainTicketCard leg={t.returnLeg} journeyLabel="Return Journey" isReturn />
+          </>
+        )}
 
         {t.confirmationText && (
           <div className="train-confirm-banner">
@@ -1136,56 +1341,57 @@ export function BrochurePage({
   page,
   data,
   dayIndex = 0,
+  pageNum,
 }: {
   page: string;
   data: BrochureData;
   dayIndex?: number;
+  pageNum?: number;
 }) {
   switch (page) {
     case 'cover':
-      return <CoverPage d={data} />;
+      return <CoverPage d={data} pageNum={pageNum ?? 1} />;
     case 'why':
-      return <WhyPage d={data} />;
+      return <WhyPage d={data} pageNum={pageNum ?? 2} />;
     case 'day':
       return (
         <DayPage
           day={data.days[dayIndex] || data.days[0]}
           title={data.itineraryHeading || 'Day-wise Itinerary'}
           d={data}
-          pageNum={3 + dayIndex}
+          pageNum={pageNum ?? 3 + dayIndex}
         />
       );
     case 'incl':
-      return <InclPage d={data} pageNum={3 + data.days.length} />;
+      return <InclPage d={data} pageNum={pageNum ?? 3 + data.days.length} />;
     case 'price':
-      return <PricePage d={data} pageNum={4 + data.days.length} />;
+      return <PricePage d={data} pageNum={pageNum ?? 4 + data.days.length} />;
     case 'train':
-      return <TrainPage d={data} pageNum={5 + data.days.length} />;
+      return <TrainPage d={data} pageNum={pageNum ?? 5 + data.days.length} />;
     case 'gallery':
-      return <GalleryPage d={data} pageNum={6 + data.days.length} />;
+      return <GalleryPage d={data} pageNum={pageNum ?? 6 + data.days.length} />;
     case 'terms':
-      return <TermsPage d={data} pageNum={7 + data.days.length} />;
-    case 'cancel':
-      return <CancelPage d={data} pageNum={8 + data.days.length} />;
+      return <TermsPage d={data} pageNum={pageNum ?? 7 + data.days.length} />;
     case 'payment':
-      return <PaymentPage d={data} pageNum={9 + data.days.length} />;
+      return <PaymentPage d={data} pageNum={pageNum ?? 8 + data.days.length} />;
     default:
       return null;
   }
 }
 
-/* Flattened ordered list of pages for export */
+/* Flattened ordered list of enabled pages for preview numbering and PDF export */
 export function buildPageList(data: BrochureData): PageSpec[] {
-  const list: PageSpec[] = [{ page: 'cover' }, { page: 'why' }];
-  data.days.forEach((_, i) => list.push({ page: 'day', dayIndex: i }));
-  list.push(
-    { page: 'incl' },
-    { page: 'price' },
-    { page: 'train' },
-    { page: 'gallery' },
-    { page: 'terms' },
-    { page: 'cancel' },
-    { page: 'payment' },
-  );
+  const list: PageSpec[] = [];
+  if (isPageVisible(data, 'cover')) list.push({ page: 'cover' });
+  if (isPageVisible(data, 'why')) list.push({ page: 'why' });
+  if (isPageVisible(data, 'days')) {
+    data.days.forEach((_, i) => list.push({ page: 'day', dayIndex: i }));
+  }
+  if (isPageVisible(data, 'incl')) list.push({ page: 'incl' });
+  if (isPageVisible(data, 'price')) list.push({ page: 'price' });
+  if (isPageVisible(data, 'train')) list.push({ page: 'train' });
+  if (isPageVisible(data, 'gallery')) list.push({ page: 'gallery' });
+  if (isPageVisible(data, 'terms')) list.push({ page: 'terms' });
+  if (isPageVisible(data, 'payment')) list.push({ page: 'payment' });
   return list;
 }

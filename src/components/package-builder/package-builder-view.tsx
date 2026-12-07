@@ -14,10 +14,18 @@ import {
   Check,
   Pencil,
   X,
+  Eye,
+  EyeOff,
+  ChevronDown,
+  Layers,
 } from 'lucide-react';
 import {
+  defaultAirplaneDetails,
+  defaultBusDetails,
   defaultData,
+  defaultPageVisibility,
   defaultTrainDetails,
+  isPageVisible,
   PAGES,
   uid,
   GOLD,
@@ -27,6 +35,7 @@ import {
   type PageKey,
   type TrainDetails,
   type TrainLegDetails,
+  type TransportType,
 } from '@/lib/package-builder/brochure-defaults';
 import { BrochurePage, buildPageList } from '@/components/package-builder/brochure-pages';
 import './brochure.css';
@@ -68,6 +77,9 @@ const migrateSavedData = (saved: unknown): BrochureData => {
     train: {
       ...defaultTrainDetails(),
       ...(next.train || {}),
+      transportType: next.train?.transportType ?? 'train',
+      airplane: { ...defaultAirplaneDetails(), ...(next.train?.airplane || {}) },
+      bus: { ...defaultBusDetails(), ...(next.train?.bus || {}) },
       journeyPoints: Array.isArray(next.train?.journeyPoints) ? next.train.journeyPoints : [],
       onward: { ...defaultTrainDetails().onward, ...(next.train?.onward || {}) },
       returnLeg: { ...defaultTrainDetails().returnLeg, ...(next.train?.returnLeg || {}) },
@@ -77,6 +89,10 @@ const migrateSavedData = (saved: unknown): BrochureData => {
     paymentCharges: Array.isArray(next.paymentCharges) && next.paymentCharges.length ? next.paymentCharges : fresh.paymentCharges,
     cancellation: Array.isArray(next.cancellation) && next.cancellation.length ? next.cancellation : fresh.cancellation,
     payment: { ...fresh.payment, ...(next.payment || {}) },
+    pageVisibility: {
+      ...defaultPageVisibility(),
+      ...(next.pageVisibility || {}),
+    },
   };
 };
 
@@ -86,9 +102,29 @@ export function PackageBuilderView() {
   const [activeDay, setActiveDay] = useState<number>(0);
   const [generating, setGenerating] = useState<boolean>(false);
   const [draftSaved, setDraftSaved] = useState<boolean>(false);
+  const [pagesMenuOpen, setPagesMenuOpen] = useState<boolean>(false);
   const [scale, setScale] = useState<number>(0.5);
   const previewWrap = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const pagesMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!pagesMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (pagesMenuRef.current && !pagesMenuRef.current.contains(e.target as Node)) {
+        setPagesMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPagesMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [pagesMenuOpen]);
 
   // Safe client-side hydration from localStorage
   useEffect(() => {
@@ -254,6 +290,20 @@ export function PackageBuilderView() {
 
   const previewPage = active === 'days' ? 'day' : active;
   const pageList = buildPageList(data);
+  const activePageVisible = isPageVisible(data, active);
+  const previewPageIndex = pageList.findIndex((p) =>
+    active === 'days' ? p.page === 'day' && (p.dayIndex ?? 0) === activeDay : p.page === previewPage,
+  );
+  const previewPageNum = previewPageIndex >= 0 ? previewPageIndex + 1 : 1;
+  const enabledPageCount = PAGES.filter((p) => isPageVisible(data, p.key)).length;
+
+  const togglePageVisibility = (key: PageKey) => {
+    set((d) => {
+      const current = { ...defaultPageVisibility(), ...(d.pageVisibility || {}) };
+      current[key] = !current[key];
+      d.pageVisibility = current;
+    });
+  };
 
   return (
     <div className="flex h-[calc(100vh-5rem)] min-h-[720px] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm">
@@ -277,6 +327,56 @@ export function PackageBuilderView() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div ref={pagesMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setPagesMenuOpen((o) => !o)}
+              aria-expanded={pagesMenuOpen}
+              aria-haspopup="menu"
+              className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              <Layers size={15} />
+              <span>Manage Pages</span>
+              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                {enabledPageCount}/{PAGES.length}
+              </span>
+              <ChevronDown size={14} className={`transition-transform ${pagesMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {pagesMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 z-50 mt-1.5 max-h-[75vh] w-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1.5 shadow-lg"
+              >
+                <div className="border-b border-slate-100 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Page Visibility
+                </div>
+                {PAGES.map((p) => {
+                  const visible = isPageVisible(data, p.key);
+                  return (
+                    <button
+                      key={p.key}
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={visible}
+                      onClick={() => togglePageVisibility(p.key)}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition hover:bg-slate-50"
+                    >
+                      <span className={visible ? 'font-medium text-slate-800' : 'text-slate-400 line-through'}>
+                        {p.label}
+                      </span>
+                      {visible ? (
+                        <Eye size={16} className="shrink-0 text-amber-600" aria-label="Visible" />
+                      ) : (
+                        <EyeOff size={16} className="shrink-0 text-slate-400" aria-label="Hidden" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={saveDraft}
@@ -295,7 +395,7 @@ export function PackageBuilderView() {
           <button
             type="button"
             onClick={generatePDF}
-            disabled={generating}
+            disabled={generating || pageList.length === 0}
             className="flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-semibold text-white shadow transition disabled:opacity-60"
             style={{ background: GOLD }}
           >
@@ -307,19 +407,27 @@ export function PackageBuilderView() {
 
       {/* Page nav */}
       <nav className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white px-6 py-2">
-        {PAGES.map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            onClick={() => setActive(p.key)}
-            className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-              active === p.key ? 'text-white' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-            style={active === p.key ? { background: GOLD } : {}}
-          >
-            {p.label}
-          </button>
-        ))}
+        {PAGES.map((p) => {
+          const visible = isPageVisible(data, p.key);
+          return (
+            <button
+              key={p.key}
+              type="button"
+              onClick={() => setActive(p.key)}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                active === p.key
+                  ? 'text-white'
+                  : visible
+                    ? 'text-slate-600 hover:bg-slate-100'
+                    : 'text-slate-400 opacity-60 hover:bg-slate-100'
+              }`}
+              style={active === p.key ? { background: GOLD } : {}}
+            >
+              <span>{p.label}</span>
+              {!visible && <EyeOff size={12} className="shrink-0" />}
+            </button>
+          );
+        })}
       </nav>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -342,12 +450,37 @@ export function PackageBuilderView() {
             <div className="mb-2 text-center text-xs font-medium text-slate-500">
               Live Preview · Portrait A4 · 210 × 297 mm
             </div>
-            <div
-              className="brochure-scale-wrap shadow-2xl"
-              style={{ transform: `scale(${scale})`, height: PAGE_HEIGHT * scale }}
-            >
-              <BrochurePage page={previewPage} data={data} dayIndex={activeDay} />
-            </div>
+            {activePageVisible ? (
+              <div
+                className="brochure-scale-wrap shadow-2xl"
+                style={{ transform: `scale(${scale})`, height: PAGE_HEIGHT * scale }}
+              >
+                <BrochurePage
+                  page={previewPage}
+                  data={data}
+                  dayIndex={activeDay}
+                  pageNum={previewPageNum}
+                />
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white/80 p-10 text-center text-slate-600 shadow-sm">
+                <EyeOff size={28} className="mb-2 text-slate-400" />
+                <p className="text-sm font-semibold text-slate-700">
+                  This page is currently hidden from preview &amp; PDF
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Your content and images are preserved. Re-enable it anytime in Manage Pages.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => togglePageVisibility(active)}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
+                  style={{ background: GOLD }}
+                >
+                  <Eye size={14} /> Show Page
+                </button>
+              </div>
+            )}
           </div>
         </main>
       </div>
@@ -367,7 +500,13 @@ export function PackageBuilderView() {
       >
         <div ref={exportRef}>
           {pageList.map((p, i) => (
-            <BrochurePage key={i} page={p.page} data={data} dayIndex={p.dayIndex || 0} />
+            <BrochurePage
+              key={`${p.page}-${p.dayIndex ?? 0}-${i}`}
+              page={p.page}
+              data={data}
+              dayIndex={p.dayIndex || 0}
+              pageNum={i + 1}
+            />
           ))}
         </div>
       </div>
@@ -905,7 +1044,7 @@ function Editor({
   if (active === 'terms') {
     return (
       <div>
-        <SectionTitle>Terms & Policies</SectionTitle>
+        <SectionTitle>Terms &amp; Policies</SectionTitle>
         <Field label="Advance Payment %">
           <TextInput
             type="number"
@@ -918,7 +1057,7 @@ function Editor({
           />
         </Field>
         <ListEditor
-          label="Terms"
+          label="General Terms & Conditions"
           items={data.terms}
           onChange={(v) =>
             set((d) => {
@@ -940,16 +1079,8 @@ function Editor({
           ]}
           newItem={{ window: '', charge: '' }}
         />
-      </div>
-    );
-  }
-
-  if (active === 'cancel') {
-    return (
-      <div>
-        <SectionTitle>Cancellation Policy</SectionTitle>
         <ListEditor
-          label="Cancellation Rules"
+          label="Cancellation Policies"
           items={data.cancellation}
           onChange={(v) =>
             set((d) => {
@@ -1259,6 +1390,101 @@ function TrainLegFields({
           />
         </Field>
       </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Passenger Name">
+          <TextInput
+            placeholder="e.g. Rahul Sharma"
+            value={leg.passengerName ?? ''}
+            onChange={(e) => onFieldChange('passengerName', e.target.value)}
+          />
+        </Field>
+        <Field label="PNR Number">
+          <TextInput
+            placeholder="e.g. 4512896320"
+            value={leg.pnrNumber ?? ''}
+            onChange={(e) => onFieldChange('pnrNumber', e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="From Station">
+          <TextInput
+            placeholder="e.g. MAS"
+            value={leg.fromStation ?? ''}
+            onChange={(e) => onFieldChange('fromStation', e.target.value)}
+          />
+        </Field>
+        <Field label="To Station">
+          <TextInput
+            placeholder="e.g. JAT"
+            value={leg.toStation ?? ''}
+            onChange={(e) => onFieldChange('toStation', e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Journey Date">
+          <TextInput
+            placeholder="e.g. 15 May 2026"
+            value={leg.journeyDate ?? ''}
+            onChange={(e) => onFieldChange('journeyDate', e.target.value)}
+          />
+        </Field>
+        <Field label="Arrival Time">
+          <TextInput
+            placeholder="e.g. 08:45 AM"
+            value={leg.arrivalTime ?? ''}
+            onChange={(e) => onFieldChange('arrivalTime', e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Coach Number">
+          <TextInput
+            placeholder="e.g. S4"
+            value={leg.coachNumber ?? ''}
+            onChange={(e) => onFieldChange('coachNumber', e.target.value)}
+          />
+        </Field>
+        <Field label="Seat / Berth Number">
+          <TextInput
+            placeholder="e.g. 32 (Lower)"
+            value={leg.seatNumber ?? ''}
+            onChange={(e) => onFieldChange('seatNumber', e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Boarding Station">
+          <TextInput
+            placeholder="e.g. Chennai Central"
+            value={leg.boardingStation ?? ''}
+            onChange={(e) => onFieldChange('boardingStation', e.target.value)}
+          />
+        </Field>
+        <Field label="Boarding Time">
+          <TextInput
+            placeholder="e.g. 04:45 AM"
+            value={leg.boardingTime ?? ''}
+            onChange={(e) => onFieldChange('boardingTime', e.target.value)}
+          />
+        </Field>
+      </div>
+      <Field label="Ticket Status">
+        <TextInput
+          placeholder="e.g. Confirmed (CNF)"
+          value={leg.ticketStatus ?? ''}
+          onChange={(e) => onFieldChange('ticketStatus', e.target.value)}
+        />
+      </Field>
+      <Field label="Additional Information">
+        <TextArea
+          rows={2}
+          placeholder="Any train boarding notes..."
+          value={leg.additionalInfo ?? ''}
+          onChange={(e) => onFieldChange('additionalInfo', e.target.value)}
+        />
+      </Field>
     </div>
   );
 }
@@ -1270,6 +1496,10 @@ function TrainEditor({
   train: TrainDetails;
   set: (fn: (draft: BrochureData) => void) => void;
 }) {
+  const mode: TransportType = train.transportType ?? 'train';
+  const airplane = train.airplane ?? defaultAirplaneDetails();
+  const bus = train.bus ?? defaultBusDetails();
+
   const updateTrain = (fn: (t: TrainDetails) => void) => {
     set((d) => {
       if (!d.train) d.train = defaultTrainDetails();
@@ -1277,63 +1507,385 @@ function TrainEditor({
     });
   };
 
+  const updateAirplane = <K extends keyof typeof airplane>(key: K, value: (typeof airplane)[K]) => {
+    updateTrain((t) => {
+      if (!t.airplane) t.airplane = defaultAirplaneDetails();
+      t.airplane[key] = value;
+    });
+  };
+
+  const updateBus = <K extends keyof typeof bus>(key: K, value: (typeof bus)[K]) => {
+    updateTrain((t) => {
+      if (!t.bus) t.bus = defaultBusDetails();
+      t.bus[key] = value;
+    });
+  };
+
   return (
     <div>
-      <SectionTitle>Train Details</SectionTitle>
+      <SectionTitle>Transport Information</SectionTitle>
 
       <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-        <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
-          Return Journey Information
-        </div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <Field label="Day Range">
-            <TextInput
-              placeholder="e.g. 08–09"
-              value={train.dayRange}
-              onChange={(e) => updateTrain((t) => { t.dayRange = e.target.value; })}
-            />
-          </Field>
-          <Field label="Day Label">
-            <TextInput
-              placeholder="e.g. DAY 8 & 9"
-              value={train.dayLabel}
-              onChange={(e) => updateTrain((t) => { t.dayLabel = e.target.value; })}
-            />
-          </Field>
-        </div>
-        <Field label="Journey Title">
-          <TextInput
-            placeholder="e.g. Return to Chennai"
-            value={train.journeyTitle}
-            onChange={(e) => updateTrain((t) => { t.journeyTitle = e.target.value; })}
-          />
+        <Field label="Transport Type">
+          <select
+            value={mode}
+            onChange={(e) =>
+              updateTrain((t) => {
+                t.transportType = e.target.value as TransportType;
+              })
+            }
+            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-900 focus:border-amber-500 focus:outline-none"
+          >
+            <option value="airplane">Airplane</option>
+            <option value="bus">Bus</option>
+            <option value="train">Train</option>
+          </select>
         </Field>
-        <ListEditor
-          label="Journey Description Points"
-          items={train.journeyPoints}
-          onChange={(v) => updateTrain((t) => { t.journeyPoints = v; })}
-        />
       </div>
 
-      <TrainLegFields
-        title="Onward Journey"
-        leg={train.onward}
-        onFieldChange={(key, val) =>
-          updateTrain((t) => {
-            t.onward[key] = val;
-          })
-        }
-      />
+      {mode === 'airplane' && (
+        <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
+            Airplane Ticket Details
+          </div>
+          <Field label="Airline Name">
+            <TextInput
+              placeholder="e.g. IndiGo Airlines"
+              value={airplane.airlineName}
+              onChange={(e) => updateAirplane('airlineName', e.target.value)}
+            />
+          </Field>
+          <ImageUpload
+            label="Airline Logo (Optional)"
+            value={airplane.airlineLogo}
+            onChange={(v) => updateAirplane('airlineLogo', v)}
+          />
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <Field label="Flight Number">
+              <TextInput
+                placeholder="e.g. 6E-204"
+                value={airplane.flightNumber}
+                onChange={(e) => updateAirplane('flightNumber', e.target.value)}
+              />
+            </Field>
+            <Field label="Passenger Name">
+              <TextInput
+                placeholder="e.g. Priya Nair"
+                value={airplane.passengerName}
+                onChange={(e) => updateAirplane('passengerName', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="PNR / Booking Reference">
+              <TextInput
+                placeholder="e.g. ABC123"
+                value={airplane.pnr}
+                onChange={(e) => updateAirplane('pnr', e.target.value)}
+              />
+            </Field>
+            <Field label="Ticket / Booking Status">
+              <TextInput
+                placeholder="e.g. Confirmed"
+                value={airplane.status}
+                onChange={(e) => updateAirplane('status', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="From Airport">
+              <TextInput
+                placeholder="e.g. MAA (Chennai)"
+                value={airplane.fromAirport}
+                onChange={(e) => updateAirplane('fromAirport', e.target.value)}
+              />
+            </Field>
+            <Field label="To Airport">
+              <TextInput
+                placeholder="e.g. COK (Kochi)"
+                value={airplane.toAirport}
+                onChange={(e) => updateAirplane('toAirport', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Departure Date">
+              <TextInput
+                placeholder="e.g. 15 May 2026"
+                value={airplane.departureDate}
+                onChange={(e) => updateAirplane('departureDate', e.target.value)}
+              />
+            </Field>
+            <Field label="Departure Time">
+              <TextInput
+                placeholder="e.g. 06:30 AM"
+                value={airplane.departureTime}
+                onChange={(e) => updateAirplane('departureTime', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Arrival Date">
+              <TextInput
+                placeholder="e.g. 15 May 2026"
+                value={airplane.arrivalDate}
+                onChange={(e) => updateAirplane('arrivalDate', e.target.value)}
+              />
+            </Field>
+            <Field label="Arrival Time">
+              <TextInput
+                placeholder="e.g. 08:00 AM"
+                value={airplane.arrivalTime}
+                onChange={(e) => updateAirplane('arrivalTime', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Terminal">
+              <TextInput
+                placeholder="e.g. T1"
+                value={airplane.terminal}
+                onChange={(e) => updateAirplane('terminal', e.target.value)}
+              />
+            </Field>
+            <Field label="Gate (Optional)">
+              <TextInput
+                placeholder="e.g. Gate 12"
+                value={airplane.gate}
+                onChange={(e) => updateAirplane('gate', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Seat Number">
+              <TextInput
+                placeholder="e.g. 14A"
+                value={airplane.seatNumber}
+                onChange={(e) => updateAirplane('seatNumber', e.target.value)}
+              />
+            </Field>
+            <Field label="Cabin Class">
+              <TextInput
+                placeholder="e.g. Economy"
+                value={airplane.cabinClass}
+                onChange={(e) => updateAirplane('cabinClass', e.target.value)}
+              />
+            </Field>
+          </div>
+          <Field label="Baggage Allowance">
+            <TextInput
+              placeholder="e.g. 15 kg Check-in + 7 kg Cabin"
+              value={airplane.baggageAllowance}
+              onChange={(e) => updateAirplane('baggageAllowance', e.target.value)}
+            />
+          </Field>
+          <Field label="Additional Information">
+            <TextArea
+              rows={2}
+              placeholder="Reporting time, web check-in details..."
+              value={airplane.additionalInfo}
+              onChange={(e) => updateAirplane('additionalInfo', e.target.value)}
+            />
+          </Field>
+        </div>
+      )}
 
-      <TrainLegFields
-        title="Return Journey"
-        leg={train.returnLeg}
-        onFieldChange={(key, val) =>
-          updateTrain((t) => {
-            t.returnLeg[key] = val;
-          })
-        }
-      />
+      {mode === 'bus' && (
+        <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
+            Bus Ticket Details
+          </div>
+          <Field label="Bus Operator Name">
+            <TextInput
+              placeholder="e.g. KPN Travels"
+              value={bus.operatorName}
+              onChange={(e) => updateBus('operatorName', e.target.value)}
+            />
+          </Field>
+          <ImageUpload
+            label="Operator Logo (Optional)"
+            value={bus.operatorLogo}
+            onChange={(v) => updateBus('operatorLogo', v)}
+          />
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <Field label="Passenger Name">
+              <TextInput
+                placeholder="e.g. Arjun Kumar"
+                value={bus.passengerName}
+                onChange={(e) => updateBus('passengerName', e.target.value)}
+              />
+            </Field>
+            <Field label="Ticket Number">
+              <TextInput
+                placeholder="e.g. BUS-88412"
+                value={bus.ticketNumber}
+                onChange={(e) => updateBus('ticketNumber', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Booking Reference / PNR">
+              <TextInput
+                placeholder="e.g. PNR9021"
+                value={bus.pnr}
+                onChange={(e) => updateBus('pnr', e.target.value)}
+              />
+            </Field>
+            <Field label="Bus Type">
+              <TextInput
+                placeholder="e.g. AC Sleeper (2+1)"
+                value={bus.busType}
+                onChange={(e) => updateBus('busType', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="From Location">
+              <TextInput
+                placeholder="e.g. Chennai"
+                value={bus.fromLocation}
+                onChange={(e) => updateBus('fromLocation', e.target.value)}
+              />
+            </Field>
+            <Field label="To Location">
+              <TextInput
+                placeholder="e.g. Vagamon"
+                value={bus.toLocation}
+                onChange={(e) => updateBus('toLocation', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Boarding Point">
+              <TextInput
+                placeholder="e.g. Koyambedu"
+                value={bus.boardingPoint}
+                onChange={(e) => updateBus('boardingPoint', e.target.value)}
+              />
+            </Field>
+            <Field label="Dropping Point">
+              <TextInput
+                placeholder="e.g. Vagamon Town"
+                value={bus.droppingPoint}
+                onChange={(e) => updateBus('droppingPoint', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Journey Date">
+              <TextInput
+                placeholder="e.g. 15 May"
+                value={bus.journeyDate}
+                onChange={(e) => updateBus('journeyDate', e.target.value)}
+              />
+            </Field>
+            <Field label="Boarding Time">
+              <TextInput
+                placeholder="e.g. 09:30 PM"
+                value={bus.boardingTime}
+                onChange={(e) => updateBus('boardingTime', e.target.value)}
+              />
+            </Field>
+            <Field label="Arrival Time">
+              <TextInput
+                placeholder="e.g. 07:00 AM"
+                value={bus.arrivalTime}
+                onChange={(e) => updateBus('arrivalTime', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Seat Number">
+              <TextInput
+                placeholder="e.g. L4, L5"
+                value={bus.seatNumber}
+                onChange={(e) => updateBus('seatNumber', e.target.value)}
+              />
+            </Field>
+            <Field label="Contact Information">
+              <TextInput
+                placeholder="e.g. +91 98765 43210"
+                value={bus.contactInfo}
+                onChange={(e) => updateBus('contactInfo', e.target.value)}
+              />
+            </Field>
+          </div>
+          <Field label="Boarding Address">
+            <TextArea
+              rows={2}
+              placeholder="Boarding point landmark & address..."
+              value={bus.boardingAddress}
+              onChange={(e) => updateBus('boardingAddress', e.target.value)}
+            />
+          </Field>
+          <Field label="Additional Information">
+            <TextArea
+              rows={2}
+              placeholder="Luggage or reporting instructions..."
+              value={bus.additionalInfo}
+              onChange={(e) => updateBus('additionalInfo', e.target.value)}
+            />
+          </Field>
+        </div>
+      )}
+
+      {mode === 'train' && (
+        <>
+          <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
+              Return Journey Information
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Field label="Day Range">
+                <TextInput
+                  placeholder="e.g. 08–09"
+                  value={train.dayRange}
+                  onChange={(e) => updateTrain((t) => { t.dayRange = e.target.value; })}
+                />
+              </Field>
+              <Field label="Day Label">
+                <TextInput
+                  placeholder="e.g. DAY 8 & 9"
+                  value={train.dayLabel}
+                  onChange={(e) => updateTrain((t) => { t.dayLabel = e.target.value; })}
+                />
+              </Field>
+            </div>
+            <Field label="Journey Title">
+              <TextInput
+                placeholder="e.g. Return to Chennai"
+                value={train.journeyTitle}
+                onChange={(e) => updateTrain((t) => { t.journeyTitle = e.target.value; })}
+              />
+            </Field>
+            <ListEditor
+              label="Journey Description Points"
+              items={train.journeyPoints}
+              onChange={(v) => updateTrain((t) => { t.journeyPoints = v; })}
+            />
+          </div>
+
+          <TrainLegFields
+            title="Onward Journey"
+            leg={train.onward}
+            onFieldChange={(key, val) =>
+              updateTrain((t) => {
+                t.onward[key] = val;
+              })
+            }
+          />
+
+          <TrainLegFields
+            title="Return Journey"
+            leg={train.returnLeg}
+            onFieldChange={(key, val) =>
+              updateTrain((t) => {
+                t.returnLeg[key] = val;
+              })
+            }
+          />
+        </>
+      )}
 
       <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
         <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -1342,7 +1894,7 @@ function TrainEditor({
         <Field label="Confirmation Banner Text">
           <TextArea
             rows={2}
-            placeholder="e.g. Both onward and return Sleeper Class train tickets are INCLUDED in the package."
+            placeholder="e.g. Both onward and return tickets are INCLUDED in the package."
             value={train.confirmationText}
             onChange={(e) =>
               updateTrain((t) => {

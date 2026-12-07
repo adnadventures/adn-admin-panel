@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { requireModule } from "@/lib/auth/session";
 import { getLeadDetailWithChatter, listCrmStages } from "@/lib/data/crm";
 import { listOrderSources } from "@/lib/data/order-sources";
 import { LeadDetailView } from "./lead-detail-view";
@@ -14,10 +15,11 @@ export const metadata = {
 };
 
 export default async function LeadDetailPage({ params }: PageProps) {
+  const user = await requireModule("crm");
   const { id } = await params;
 
   const [{ lead, chatter, activities }, stages, orderSources] = await Promise.all([
-    getLeadDetailWithChatter(id),
+    getLeadDetailWithChatter(id, user.role === "employee" ? user.uid : undefined),
     listCrmStages(),
     listOrderSources(),
   ]);

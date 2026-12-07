@@ -10,9 +10,18 @@ const price = z.number().min(0, "Cannot be negative").max(1_000_000_000, "Price 
 
 export const bookingInputSchema = z
   .object({
-    packageId: z.string().min(1, "Choose a package"),
+    isCustomPackage: z.boolean().default(false),
+    packageId: z.string().default(""),
+    customPackageName: z.string().trim().max(120, "Max 120 characters").default(""),
+    destination: z.string().trim().max(100, "Max 100 characters").default(""),
     title: z.string().trim().min(2, "Title is too short").max(100, "Max 100 characters"),
     contactName: z.string().trim().min(2, "Enter the booked person's name").max(80, "Max 80 characters"),
+    contactPhone: z
+      .string()
+      .trim()
+      .min(7, "Enter a valid phone number")
+      .max(25, "Max 25 characters")
+      .regex(/^\+?[0-9\s-]{7,25}$/, "Enter a valid phone number with country code"),
     travelStart: date,
     travelEnd: date,
     closeDate: date,
@@ -27,9 +36,16 @@ export const bookingInputSchema = z
   })
   .superRefine((d, ctx) => {
     const bad = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (d.isCustomPackage) {
+      if (d.customPackageName.trim().length < 2) {
+        bad("customPackageName", "Enter a custom package name (at least 2 characters)");
+      }
+    } else if (!d.packageId.trim()) {
+      bad("packageId", "Choose a package");
+    }
     if (d.travelEnd < d.travelStart) bad("travelEnd", "End date can't be before the start date");
     if (d.closeDate > d.travelStart) bad("closeDate", "Close date must be on or before the travel start");
-    if (d.maxPersons !== 0 && d.maxPersons < d.minPersons) bad("maxPersons", "Maximum can't be below the minimum");
+    if (d.maxPersons !== 0 && d.maxPersons < d.minPersons) bad("maxPersons", "Slots cannot be less than number of persons");
   });
 export type BookingInput = z.infer<typeof bookingInputSchema>;
 

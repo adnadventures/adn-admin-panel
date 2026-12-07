@@ -1,39 +1,80 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
+import { getDefaultPath } from "@/components/layout/nav-items";
 import { LoginForm } from "./login-form";
 
 export default async function LoginPage() {
-  if (await getCurrentUser()) redirect("/");
+  const user = await getCurrentUser();
+  if (user) redirect(getDefaultPath(user));
 
   return (
-    <main className="relative grid min-h-screen lg:grid-cols-2">
-      <div className="absolute top-5 right-5 z-10 w-[132px] sm:top-8 sm:right-8 sm:w-[156px]">
-        <Image
-          src="/adn-logo-light.png"
-          alt="ADN Adventures"
-          width={655}
-          height={390}
-          className="h-auto w-full dark:hidden"
+    <main className="grid min-h-screen bg-background lg:grid-cols-2">
+      {/* Brand showcase panel (desktop) */}
+      <div className="bg-hero-gradient relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-24 -right-24 size-96 rounded-full opacity-20 blur-3xl"
+          style={{ background: "radial-gradient(circle, #e0b453, transparent 70%)" }}
         />
-        <Image
-          src="/adn-logo-dark.png"
-          alt="ADN Adventures"
-          width={1318}
-          height={768}
-          className="hidden h-auto w-full dark:block"
-        />
-      </div>
-      <div className="bg-hero-gradient hidden flex-col justify-between p-10 text-[#1C1917] lg:flex">
-        <span className="text-sm font-semibold tracking-widest uppercase">Admin Panel</span>
-        <div>
-          <h1 className="text-5xl font-bold tracking-tight">ADN Adventures</h1>
-          <p className="mt-3 text-xl italic">Your Travel Our Responsibilities</p>
+        <div className="relative z-10 flex items-center justify-between">
+          <div className="w-[152px] rounded-xl bg-white/95 px-3.5 py-2 shadow-sm">
+            <Image
+              src="/adn-logo-light.png"
+              alt="ADN Adventures"
+              width={655}
+              height={390}
+              className="h-auto w-full"
+              priority
+            />
+          </div>
+          <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold tracking-widest uppercase">
+            Admin Portal
+          </span>
         </div>
-        <p className="text-sm">© {new Date().getFullYear()} ADN Adventures</p>
+
+        <div className="relative z-10 max-w-md space-y-4">
+          <p className="text-xs font-semibold tracking-[0.22em] text-[#e0b453] uppercase">
+            Operations &amp; Management
+          </p>
+          <h1 className="text-4xl font-bold tracking-tight xl:text-5xl">
+            ADN Adventures
+          </h1>
+          <p className="text-base leading-relaxed text-slate-300">
+            Your Travel Our Responsibilities — manage group bookings, vendor settlements, CRM pipelines, reports, and team operations in one workspace.
+          </p>
+        </div>
+
+        <div className="relative z-10 flex items-center justify-between border-t border-white/15 pt-6 text-xs text-slate-300">
+          <span>© {new Date().getFullYear()} ADN Adventures</span>
+          <span>Secure Role-Based Access</span>
+        </div>
       </div>
-      <div className="flex items-center justify-center p-6 pt-28 sm:pt-6">
-        <LoginForm />
+
+      {/* Sign-in panel */}
+      <div className="flex flex-col items-center justify-center px-4 py-10 sm:px-8">
+        <div className="mb-8 w-[148px] lg:hidden">
+          <Image
+            src="/adn-logo-light.png"
+            alt="ADN Adventures"
+            width={655}
+            height={390}
+            className="h-auto w-full dark:hidden"
+            priority
+          />
+          <Image
+            src="/adn-logo-dark.png"
+            alt="ADN Adventures"
+            width={1318}
+            height={768}
+            className="hidden h-auto w-full dark:block"
+            priority
+          />
+        </div>
+
+        <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <LoginForm />
+        </div>
       </div>
     </main>
   );

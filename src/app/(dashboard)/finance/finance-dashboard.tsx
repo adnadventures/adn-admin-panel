@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ReportChartCard } from "@/components/shared/report-chart-card";
 import { ReportPdfButton } from "@/components/shared/report-pdf-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,7 @@ type Props = {
   bookingExpenses: ReportExpense[];
   companyExpenses: ReportExpense[];
   today: string;
+  canDownload: boolean;
 };
 
 type Totals = {
@@ -105,7 +107,7 @@ function SummaryCard({
   );
 }
 
-export function FinanceDashboard({ invoices, bookingExpenses, companyExpenses, today }: Props) {
+export function FinanceDashboard({ invoices, bookingExpenses, companyExpenses, today, canDownload }: Props) {
   const [period, setPeriod] = useState<Period>("month");
   const [customRange, setCustomRange] = useState<DateRange>(() => periodRange("month", today)!);
   const range = period === "custom" ? customRange : periodRange(period, today);
@@ -189,6 +191,36 @@ export function FinanceDashboard({ invoices, bookingExpenses, companyExpenses, t
       ["Company expenses", String(selectedCompanyExpenses.length)],
       ["Currencies", currencies.join(", ") || "None"],
     ] as [string, string][],
+    charts: currencies.map((currency) => {
+      const totals = totalsByCurrency.get(currency)!;
+      const totalExpenses = totals.invoiceCosts + totals.bookingExpenses + totals.companyExpenses;
+      const profit = totals.revenue - totalExpenses;
+      return {
+        title: `${currency} financial breakdown`,
+        bars: [
+          {
+            label: "Paid revenue",
+            value: Math.max(0, totals.revenue),
+            formattedValue: formatReportAmount(totals.revenue, currency),
+          },
+          {
+            label: "Pending collection",
+            value: Math.max(0, totals.pendingCollection),
+            formattedValue: formatReportAmount(totals.pendingCollection, currency),
+          },
+          {
+            label: "Total expenses",
+            value: Math.max(0, totalExpenses),
+            formattedValue: formatReportAmount(totalExpenses, currency),
+          },
+          {
+            label: "Net profit",
+            value: Math.max(0, profit),
+            formattedValue: formatReportAmount(profit, currency),
+          },
+        ],
+      };
+    }),
     sections: [
       ...currencies.map((currency) => {
         const totals = totalsByCurrency.get(currency)!;
@@ -252,9 +284,9 @@ export function FinanceDashboard({ invoices, bookingExpenses, companyExpenses, t
 
   return (
     <div className="space-y-6">
-      {validRange && (
+      {validRange && canDownload && (
         <div className="flex justify-end">
-          <ReportPdfButton report={pdfReport} />
+          <ReportPdfButton report={pdfReport} canDownload={canDownload} />
         </div>
       )}
       <Card>
@@ -375,6 +407,16 @@ export function FinanceDashboard({ invoices, bookingExpenses, companyExpenses, t
                 valueClassName={profit >= 0 ? "text-green-700 dark:text-green-400" : "text-destructive"}
               />
             </div>
+            <ReportChartCard
+              title={`${currency} Revenue vs Expenses`}
+              description="Live visual breakdown for the selected reporting period."
+              bars={[
+                { label: "Paid revenue", value: Math.max(0, totals.revenue), formattedValue: formatMoney(totals.revenue, currency) },
+                { label: "Pending collection", value: Math.max(0, totals.pendingCollection), formattedValue: formatMoney(totals.pendingCollection, currency) },
+                { label: "Total expenses", value: Math.max(0, totalExpenses), formattedValue: formatMoney(totalExpenses, currency) },
+                { label: "Net profit", value: Math.max(0, profit), formattedValue: formatMoney(profit, currency) },
+              ]}
+            />
           </section>
         );
       })}

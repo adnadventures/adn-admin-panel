@@ -16,6 +16,7 @@ export const EMPLOYEE_MODULES = [
   "finance",
   "analytics",
   "targets",
+  "payslips",
 ] as const;
 export type ModuleKey = (typeof EMPLOYEE_MODULES)[number];
 
@@ -40,4 +41,8 @@ export function canManageAssignedModules(user: Pick<SessionUser, "role" | "acces
   return user.role === "admin"
     || user.role === "manager"
     || (user.role === "employee" && user.accessMode === "editor");
+}
+
+export function canDownloadReports(user: Pick<SessionUser, "role">) {
+  return user.role === "admin" || user.role === "manager";
 }

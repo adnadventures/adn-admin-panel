@@ -12,6 +12,7 @@ import {
   Package,
   PackagePlus,
   ReceiptText,
+  ScrollText,
   Settings,
   Target,
   Users,
@@ -36,6 +37,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/company-expenses": ReceiptText,
   "/analytics": BarChart3,
   "/targets": Target,
+  "/payslips": ScrollText,
   "/settings": Settings,
 };
 

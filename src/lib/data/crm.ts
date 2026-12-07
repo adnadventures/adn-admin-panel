@@ -67,13 +67,18 @@ export async function listCrmStages(): Promise<CrmStage[]> {
   return stages.sort((a, b) => a.sequence - b.sequence);
 }
 
-export async function listPipelineLeads(): Promise<CrmLead[]> {
+export async function listPipelineLeads(viewerUid?: string): Promise<CrmLead[]> {
   const snap = await adminDb
     .collection(COL.crmLeads)
     .where("isDeleted", "==", false)
     .get();
 
-  const leads = snap.docs.map((d) => serializeDoc(d) as CrmLead);
+  let leads = snap.docs.map((d) => serializeDoc(d) as CrmLead);
+  if (viewerUid) {
+    leads = leads.filter(
+      (l) => l.assignedTo === viewerUid || l.createdBy === viewerUid
+    );
+  }
   return leads.sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
@@ -86,6 +91,7 @@ export async function listCrmLeads(filters?: {
   rating?: string;
   search?: string;
   assignedTo?: string;
+  viewerUid?: string;
 }): Promise<CrmLead[]> {
   let q = adminDb
     .collection(COL.crmLeads)
@@ -103,6 +109,12 @@ export async function listCrmLeads(filters?: {
 
   const snap = await q.get();
   let leads = snap.docs.map((doc) => serializeDoc(doc) as CrmLead);
+
+  if (filters?.viewerUid) {
+    leads = leads.filter(
+      (l) => l.assignedTo === filters.viewerUid || l.createdBy === filters.viewerUid
+    );
+  }
 
   if (filters?.search) {
     const s = filters.search.toLowerCase().trim();
@@ -127,7 +139,10 @@ export async function getCrmLead(id: string): Promise<CrmLead | null> {
   return lead.isDeleted ? null : lead;
 }
 
-export async function getLeadDetailWithChatter(id: string): Promise<{
+export async function getLeadDetailWithChatter(
+  id: string,
+  viewerUid?: string
+): Promise<{
   lead: CrmLead | null;
   chatter: CrmChatterItem[];
   activities: CrmActivity[];
@@ -136,6 +151,9 @@ export async function getLeadDetailWithChatter(id: string): Promise<{
   if (!leadDoc.exists) return { lead: null, chatter: [], activities: [] };
   const lead = serializeDoc(leadDoc) as CrmLead;
   if (lead.isDeleted) return { lead: null, chatter: [], activities: [] };
+  if (viewerUid && lead.assignedTo !== viewerUid && lead.createdBy !== viewerUid) {
+    return { lead: null, chatter: [], activities: [] };
+  }
 
   const [chatterSnap, activitiesSnap] = await Promise.all([
     adminDb
@@ -284,6 +302,7 @@ export async function listCrmActivities(filters?: {
   status?: string;
   type?: string;
   assignedTo?: string;
+  viewerUid?: string;
 }): Promise<CrmActivity[]> {
   let q = adminDb.collection(COL.crmActivities).where("isDeleted", "==", false);
 
@@ -304,7 +323,12 @@ export async function listCrmActivities(filters?: {
   }
 
   const snap = await q.get();
-  const activities = snap.docs.map((doc) => serializeDoc(doc) as CrmActivity);
+  let activities = snap.docs.map((doc) => serializeDoc(doc) as CrmActivity);
+  if (filters?.viewerUid) {
+    activities = activities.filter(
+      (a) => a.assignedTo === filters.viewerUid || a.createdBy === filters.viewerUid
+    );
+  }
 
   return activities.sort(
     (a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()

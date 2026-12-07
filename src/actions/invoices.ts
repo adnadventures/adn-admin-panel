@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { requireModuleEditor } from "@/lib/auth/session";
@@ -155,12 +156,32 @@ export async function createInvoice(input: unknown): Promise<Result> {
     return { ok: false, error: "The selected booking could not be found" };
   }
   const counterRef = adminDb.collection(COL.counters).doc(`invoice-${invoiceYear(data.issueDate)}`);
+  const activationRef = adminDb.collection(COL.counters).doc("invoice-activation");
   const invoiceRef = adminDb.collection(COL.invoices).doc();
   const invoices = adminDb.collection(COL.invoices);
 
   try {
     const invoiceNo = await adminDb.runTransaction(async (tx) => {
-      const counter = await tx.get(counterRef);
+      const [activationSnap, counter] = await Promise.all([
+        tx.get(activationRef),
+        tx.get(counterRef),
+      ]);
+      const activation = activationSnap.data();
+      const activationEnabled = Boolean(activation?.enabled && activation?.activeInvoiceNo);
+
+      if (activationEnabled) {
+        const candidate = String(activation!.activeInvoiceNo);
+        const invoice = buildInvoice(data, candidate, business, settings.fx.rates);
+        tx.set(invoiceRef, { ...invoice, ...createMeta(user) });
+        tx.set(
+          adminDb.collection(COL.auditLogs).doc(),
+          auditEntry(user, "invoice.create", "invoice", invoiceRef.id, {
+            invoiceNo: candidate, total: invoice.total, activationReused: true,
+          }),
+        );
+        return candidate;
+      }
+
       const next = ((counter.data()?.value as number | undefined) ?? 0) + 1;
       const candidate = data.invoiceNo || `ADN-${invoiceYear(data.issueDate)}-${String(next).padStart(4, "0")}`;
       const duplicate = await tx.get(invoices.where("invoiceNo", "==", candidate).where("isDeleted", "==", false));
@@ -178,6 +199,7 @@ export async function createInvoice(input: unknown): Promise<Result> {
       return candidate;
     });
     revalidatePath("/invoices");
+    revalidatePath("/invoices/new");
     revalidatePath("/finance");
     revalidatePath("/");
     return { ok: true, id: invoiceRef.id, invoiceNo };
@@ -186,6 +208,76 @@ export async function createInvoice(input: unknown): Promise<Result> {
       return { ok: false, error: error.message };
     }
     throw error;
+  }
+}
+
+export async function toggleInvoiceActivation(enabled: boolean): Promise<
+  | { ok: true; enabled: boolean; activeInvoiceNo: string }
+  | { ok: false; error: string }
+> {
+  const user = await requireModuleEditor("invoices", MANAGE);
+  const year = todayIST().slice(0, 4);
+  const counterRef = adminDb.collection(COL.counters).doc(`invoice-${year}`);
+  const activationRef = adminDb.collection(COL.counters).doc("invoice-activation");
+
+  try {
+    const result = await adminDb.runTransaction(async (tx) => {
+      const [activationSnap, counterSnap] = await Promise.all([
+        tx.get(activationRef),
+        tx.get(counterRef),
+      ]);
+      const prev = activationSnap.data();
+
+      if (enabled) {
+        const nextSeq = ((counterSnap.data()?.value as number | undefined) ?? 0) + 1;
+        const activeInvoiceNo = `ADN-${year}-${String(nextSeq).padStart(4, "0")}`;
+
+        tx.set(counterRef, { value: nextSeq }, { merge: true });
+        tx.set(
+          activationRef,
+          {
+            enabled: true,
+            activeInvoiceNo,
+            updatedAt: FieldValue.serverTimestamp(),
+            updatedBy: user.uid,
+          },
+          { merge: true },
+        );
+        tx.set(
+          adminDb.collection(COL.auditLogs).doc(),
+          auditEntry(user, "invoice.activation_on", "counter", "invoice-activation", {
+            activeInvoiceNo,
+          }),
+        );
+        return { enabled: true, activeInvoiceNo };
+      }
+
+      const activeInvoiceNo = typeof prev?.activeInvoiceNo === "string" ? prev.activeInvoiceNo : "";
+      tx.set(
+        activationRef,
+        {
+          enabled: false,
+          activeInvoiceNo,
+          updatedAt: FieldValue.serverTimestamp(),
+          updatedBy: user.uid,
+        },
+        { merge: true },
+      );
+      tx.set(
+        adminDb.collection(COL.auditLogs).doc(),
+        auditEntry(user, "invoice.activation_off", "counter", "invoice-activation", {
+          activeInvoiceNo,
+        }),
+      );
+      return { enabled: false, activeInvoiceNo };
+    });
+
+    revalidatePath("/invoices");
+    revalidatePath("/invoices/new");
+    return { ok: true, ...result };
+  } catch (error) {
+    console.error("Failed to toggle invoice activation:", error);
+    return { ok: false, error: "Could not update invoice number activation" };
   }
 }
 

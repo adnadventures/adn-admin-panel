@@ -1,5 +1,7 @@
+import { redirect } from "next/navigation";
+import { getDefaultPath } from "@/components/layout/nav-items";
 import { PageHeader } from "@/components/shared/page-header";
-import { requireModule } from "@/lib/auth/session";
+import { getCurrentUser, requireModule } from "@/lib/auth/session";
 import { listBookingsForDashboard } from "@/lib/data/bookings";
 import { listExpensesForDashboard } from "@/lib/data/expenses";
 import { listInvoices } from "@/lib/data/invoices";
@@ -27,6 +29,10 @@ function lastSixMonths(today: string) {
 }
 
 export default async function DashboardPage() {
+  const currentUser = await getCurrentUser();
+  if (currentUser?.role === "employee") {
+    redirect(getDefaultPath(currentUser));
+  }
   const user = await requireModule("dashboard");
   const today = todayIST();
   const months = lastSixMonths(today);

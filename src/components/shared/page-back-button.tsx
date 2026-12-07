@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, AlertTriangle } from "lucide-react";
+import { useHasInternalHistory } from "@/components/layout/navigation-history";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,20 +33,26 @@ export function PageBackButton({
   className = "",
 }: PageBackButtonProps) {
   const router = useRouter();
+  const hasInternalHistory = useHasInternalHistory();
   const [showConfirm, setShowConfirm] = React.useState(false);
+
+  const navigateBack = () => {
+    if (hasInternalHistory) router.back();
+    else router.push(href);
+  };
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
     if (hasUnsavedChanges) {
       setShowConfirm(true);
     } else {
-      router.push(href);
+      navigateBack();
     }
   };
 
   const handleConfirmDiscard = () => {
     setShowConfirm(false);
-    router.push(href);
+    navigateBack();
   };
 
   return (

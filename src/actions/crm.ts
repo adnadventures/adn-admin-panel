@@ -52,6 +52,15 @@ import type { CrmDealStage, CrmLead, CrmStage, CrmChatterItem, CrmActivity } fro
 
 type Result = { ok: true; id?: string } | { ok: false; error: string };
 
+function canEmployeeAccessLead(
+  user: { role: string; uid: string },
+  lead: { assignedTo?: string; createdBy?: string } | undefined
+) {
+  if (user.role !== "employee") return true;
+  if (!lead) return false;
+  return lead.assignedTo === user.uid || lead.createdBy === user.uid;
+}
+
 /* =========================================================================
  * LEADS
  * ========================================================================= */
@@ -97,6 +106,9 @@ export async function updateCrmLead(id: string, raw: LeadInput): Promise<Result>
   const docRef = adminDb.collection(COL.crmLeads).doc(id);
   const snap = await docRef.get();
   if (!snap.exists) return { ok: false, error: "Lead not found" };
+  if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
+    return { ok: false, error: "You can only modify your own leads" };
+  }
 
   const meta = updateMeta(user);
   const payload = {
@@ -123,6 +135,9 @@ export async function deleteCrmLead(id: string): Promise<Result> {
   const docRef = adminDb.collection(COL.crmLeads).doc(id);
   const snap = await docRef.get();
   if (!snap.exists) return { ok: false, error: "Lead not found" };
+  if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
+    return { ok: false, error: "You can only delete your own leads" };
+  }
 
   const meta = deleteMeta(user);
   const batch = adminDb.batch();
@@ -1095,8 +1110,10 @@ export async function quickCreateLead(raw: QuickLeadInput): Promise<{ ok: true; 
     }
 
     // Resolve assigned employee UID and name dynamically
-    const assignedToUid = d.assignedTo?.trim() || user.uid;
-    let assignedToName = d.assignedToName?.trim() || "";
+    // Employees can only assign quick-created leads to themselves
+    const assignedToUid =
+      user.role === "employee" ? user.uid : (d.assignedTo?.trim() || user.uid);
+    let assignedToName = user.role === "employee" ? creatorName : (d.assignedToName?.trim() || "");
     if (!assignedToName) {
       if (assignedToUid === user.uid) {
         assignedToName = creatorName;
@@ -1178,6 +1195,9 @@ export async function moveLeadStage(
     const docRef = adminDb.collection(COL.crmLeads).doc(leadId);
     const snap = await docRef.get();
     if (!snap.exists) return { ok: false, error: "Lead not found" };
+    if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
+      return { ok: false, error: "You can only move your own leads" };
+    }
 
     const meta = updateMeta(user);
     const updates: Record<string, unknown> = {
@@ -1220,6 +1240,9 @@ export async function updateLeadPriority(leadId: string, priority: number): Prom
   const docRef = adminDb.collection(COL.crmLeads).doc(leadId);
   const snap = await docRef.get();
   if (!snap.exists) return { ok: false, error: "Lead not found" };
+  if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
+    return { ok: false, error: "You can only update your own leads" };
+  }
 
   const meta = updateMeta(user);
   const batch = adminDb.batch();
@@ -1258,6 +1281,9 @@ export async function updateLeadDetails(
   const docRef = adminDb.collection(COL.crmLeads).doc(leadId);
   const snap = await docRef.get();
   if (!snap.exists) return { ok: false, error: "Lead not found" };
+  if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
+    return { ok: false, error: "You can only update your own leads" };
+  }
 
   const meta = updateMeta(user);
   const sanitizedData = { ...data };
@@ -1296,6 +1322,9 @@ export async function changeLeadStageFromDetail(
   if (!snap.exists) return { ok: false, error: "Lead not found" };
 
   const leadData = snap.data() as CrmLead;
+  if (!canEmployeeAccessLead(user, leadData)) {
+    return { ok: false, error: "You can only update your own leads" };
+  }
   const oldStageName = leadData.stageName || "New";
 
   // Prevent duplicate stage-change history entries if already in target stage
@@ -1362,6 +1391,9 @@ export async function markLeadWon(leadId: string): Promise<Result> {
   if (!snap.exists) return { ok: false, error: "Lead not found" };
 
   const leadData = snap.data() as CrmLead;
+  if (!canEmployeeAccessLead(user, leadData)) {
+    return { ok: false, error: "You can only update your own leads" };
+  }
   const oldStageName = leadData.stageName || "New";
 
   // Find Won stage in collection
@@ -1427,6 +1459,9 @@ export async function markLeadLost(leadId: string, reason?: string): Promise<Res
   if (!snap.exists) return { ok: false, error: "Lead not found" };
 
   const leadData = snap.data() as CrmLead;
+  if (!canEmployeeAccessLead(user, leadData)) {
+    return { ok: false, error: "You can only update your own leads" };
+  }
   const now = new Date().toISOString();
   const meta = updateMeta(user);
   const batch = adminDb.batch();
@@ -1479,6 +1514,9 @@ export async function sendLeadChatterMessage(
   const d = parsed.data;
   const leadDoc = await adminDb.collection(COL.crmLeads).doc(d.leadId).get();
   if (!leadDoc.exists) return { ok: false, error: "Lead not found" };
+  if (!canEmployeeAccessLead(user, leadDoc.data() as CrmLead)) {
+    return { ok: false, error: "You can only post to your own leads" };
+  }
 
   const now = new Date().toISOString();
   const docRef = adminDb.collection(COL.crmCommunications).doc();
@@ -1528,6 +1566,9 @@ export async function scheduleLeadActivity(
   const leadDoc = await adminDb.collection(COL.crmLeads).doc(d.leadId).get();
   if (!leadDoc.exists) return { ok: false, error: "Lead not found" };
   const lead = leadDoc.data() as CrmLead;
+  if (!canEmployeeAccessLead(user, lead)) {
+    return { ok: false, error: "You can only schedule activities on your own leads" };
+  }
 
   const now = new Date().toISOString();
   const docRef = adminDb.collection(COL.crmActivities).doc();
@@ -1605,6 +1646,13 @@ export async function completeLeadActivity(
   if (!actSnap.exists) return { ok: false, error: "Activity not found" };
 
   const actData = actSnap.data() as CrmActivity;
+  if (
+    user.role === "employee"
+    && actData.assignedTo !== user.uid
+    && actData.createdBy !== user.uid
+  ) {
+    return { ok: false, error: "You can only complete your own activities" };
+  }
   const now = new Date().toISOString();
   const meta = updateMeta(user);
   const batch = adminDb.batch();
@@ -1686,6 +1734,9 @@ export async function updateLeadFullDetails(
   const docRef = adminDb.collection(COL.crmLeads).doc(leadId);
   const snap = await docRef.get();
   if (!snap.exists) return { ok: false, error: "Lead not found" };
+  if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
+    return { ok: false, error: "You can only update your own leads" };
+  }
 
   const d = parsed.data;
   const meta = updateMeta(user);

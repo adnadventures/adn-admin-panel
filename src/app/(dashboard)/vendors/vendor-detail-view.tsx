@@ -26,15 +26,27 @@ import {
   MEAL_PLAN_LABELS,
   PERMIT_TYPE_LABELS,
 } from "@/lib/validators/vendor";
-import type { Vendor } from "@/types/models";
+import type { Booking, FinanceExpense, Vendor, VendorPayment } from "@/types/models";
 import { VendorStatusBadge, VendorTypeBadge } from "./status-badge";
+import { VendorSettlementPanel } from "./vendor-settlement-panel";
 
 type Props = {
   vendor: Vendor;
   canManage: boolean;
+  assignedBookings?: Booking[];
+  vendorExpenses?: FinanceExpense[];
+  vendorPayments?: VendorPayment[];
+  today?: string;
 };
 
-export function VendorDetailView({ vendor, canManage }: Props) {
+export function VendorDetailView({
+  vendor,
+  canManage,
+  assignedBookings = [],
+  vendorExpenses = [],
+  vendorPayments = [],
+  today = "",
+}: Props) {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const images = vendor.images && vendor.images.length > 0
     ? vendor.images.map((img) => img.url)
@@ -145,6 +157,15 @@ export function VendorDetailView({ vendor, canManage }: Props) {
         </CardContent>
       </Card>
 
+      <VendorSettlementPanel
+        vendor={vendor}
+        assignedBookings={assignedBookings}
+        expenses={vendorExpenses}
+        payments={vendorPayments}
+        canManage={canManage}
+        today={today}
+      />
+
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left Column: General & Contact Info */}
         <div className="space-y-6 lg:col-span-1">
@@ -158,7 +179,7 @@ export function VendorDetailView({ vendor, canManage }: Props) {
             <CardContent className="space-y-3 text-sm">
               <div>
                 <p className="text-muted-foreground text-xs">Primary Contact</p>
-                <p className="font-semibold">{vendor.contactPerson}</p>
+                <p className="font-semibold">{vendor.contactPerson || "—"}</p>
                 {vendor.designation && (
                   <p className="text-muted-foreground text-xs">{vendor.designation}</p>
                 )}
@@ -197,7 +218,7 @@ export function VendorDetailView({ vendor, canManage }: Props) {
             <CardContent className="space-y-3 text-sm">
               <div>
                 <p className="text-muted-foreground text-xs">Physical Address</p>
-                <p className="font-medium">{vendor.address}</p>
+                <p className="font-medium">{vendor.address || "—"}</p>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>

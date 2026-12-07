@@ -86,9 +86,11 @@ export type Booking = Meta & {
   bookingNo: string; // ADN-B-2026-0001
   title: string;
   contactName: string;
+  contactPhone?: string;
   searchName: string;
   packageId: string;
   packageName: string;
+  isCustomPackage?: boolean;
   destination: string;
   currency: CurrencyCode;
   travelStart: string; // "YYYY-MM-DD" (IST)
@@ -261,11 +263,66 @@ export type FinanceExpense = Meta & {
   description: string;
   category: string;
   vendor: string;
+  vendorId?: string;
   payee?: string;
   bookingId?: string;
   money: MoneyEntry;
   note: string;
   receipt: ExpenseReceipt | null;
+};
+
+export type VendorPaymentType = "advance" | "additional" | "refund";
+
+export type VendorPayment = Meta & {
+  vendorId: string;
+  vendorName: string;
+  bookingId: string;
+  bookingNo: string;
+  bookingTitle: string;
+  paymentType: VendorPaymentType;
+  date: ISO;
+  amount: number; // minor units
+  currency: CurrencyCode;
+  method: PaymentMethod;
+  reference: string;
+  note: string;
+};
+
+export type SalaryComponent = {
+  label: string;
+  amount: number; // minor units
+};
+
+export type EmployeeSalaryConfig = Meta & {
+  employeeId: string;
+  employeeName: string;
+  employeeEmail: string;
+  designation: string;
+  department: string;
+  currency: CurrencyCode;
+  earnings: SalaryComponent[];
+  deductions: SalaryComponent[];
+};
+
+export type PayslipStatus = "draft" | "issued" | "paid";
+
+export type Payslip = Meta & {
+  payslipNo: string;
+  employeeId: string;
+  employeeName: string;
+  employeeEmail: string;
+  designation: string;
+  department: string;
+  salaryMonth: string; // YYYY-MM
+  payDate: ISO;
+  currency: CurrencyCode;
+  earnings: SalaryComponent[];
+  deductions: SalaryComponent[];
+  totalEarnings: number; // minor units
+  totalDeductions: number; // minor units
+  netSalary: number; // minor units
+  status: PayslipStatus;
+  notes: string;
 };
 
 export type TargetMetric =

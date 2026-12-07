@@ -4,10 +4,22 @@ export type PdfReportSection = {
   rows: string[][];
 };
 
+export type PdfReportChartBar = {
+  label: string;
+  value: number;
+  formattedValue?: string;
+};
+
+export type PdfReportChart = {
+  title: string;
+  bars: PdfReportChartBar[];
+};
+
 export type PdfReport = {
   title: string;
   period: string;
   summary: [string, string][];
+  charts?: PdfReportChart[];
   sections: PdfReportSection[];
   fileName: string;
 };
@@ -21,8 +33,34 @@ const cleanText = (value: string) =>
     .replace(/[^\x20-\xFF]/g, "")
     .trim();
 
+async function loadLogoDataUrl(src: string): Promise<{ dataUrl: string; width: number; height: number } | null> {
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Logo load failed"));
+      img.src = src;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || 1;
+    canvas.height = img.naturalHeight || 1;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+    return {
+      dataUrl: canvas.toDataURL("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function downloadPdfReport(report: PdfReport) {
   const { default: JsPDF } = await import("jspdf");
+  const logo = await loadLogoDataUrl("/adn-logo-light.png");
   const pdf = new JsPDF({
     orientation: "landscape",
     unit: "mm",
@@ -52,18 +90,32 @@ export async function downloadPdfReport(report: PdfReport) {
     y += 8;
   };
 
+  // Report Header with ADN Logo (preserving aspect ratio)
+  let titleX = margin;
+  if (logo) {
+    const logoH = 13;
+    const logoW = logoH * (logo.width / logo.height);
+    pdf.addImage(logo.dataUrl, "PNG", margin, y, logoW, logoH, undefined, "FAST");
+    titleX = margin + logoW + 5;
+  }
+
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(18);
   pdf.setTextColor(17, 24, 39);
-  pdf.text(cleanText(report.title), margin, y + 6);
-  y += 12;
+  pdf.text(cleanText(report.title), titleX, y + 6);
 
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(10);
   pdf.setTextColor(75, 85, 99);
-  pdf.text(`Period: ${cleanText(report.period)}`, margin, y + 3);
-  pdf.text(`Generated: ${new Date().toLocaleDateString("en-IN")}`, pageWidth - margin, y + 3, { align: "right" });
-  y += 10;
+  pdf.text(`Period: ${cleanText(report.period)}`, titleX, y + 12);
+  pdf.text(`Generated: ${new Date().toLocaleDateString("en-IN")}`, pageWidth - margin, y + 12, { align: "right" });
+  y += 16;
+
+  pdf.setDrawColor(212, 175, 55);
+  pdf.setLineWidth(0.5);
+  pdf.line(margin, y, pageWidth - margin, y);
+  pdf.setLineWidth(0.2);
+  y += 6;
 
   if (report.summary.length) {
     drawSectionTitle("Summary");
@@ -88,6 +140,51 @@ export async function downloadPdfReport(report: PdfReport) {
       y += rowHeight;
     }
     y += 4;
+  }
+
+  if (report.charts?.length) {
+    for (const chart of report.charts) {
+      drawSectionTitle(chart.title);
+      if (!chart.bars.length) {
+        ensureSpace(8);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+        pdf.setTextColor(107, 114, 128);
+        pdf.text("No data available in this period.", margin + 2, y + 5);
+        y += 8;
+        continue;
+      }
+      const maxVal = Math.max(1, ...chart.bars.map((b) => Math.abs(b.value)));
+      const labelW = 58;
+      const valW = 36;
+      const barAreaW = contentWidth - labelW - valW - 4;
+      for (const bar of chart.bars) {
+        ensureSpace(7);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+        pdf.setTextColor(31, 41, 55);
+        pdf.text(cleanText(bar.label).slice(0, 32), margin, y + 4.5);
+
+        pdf.setFillColor(241, 245, 249);
+        pdf.rect(margin + labelW, y + 1.5, barAreaW, 3.8, "F");
+
+        const fillW = bar.value === 0 ? 0 : Math.max(2, (Math.abs(bar.value) / maxVal) * barAreaW);
+        if (fillW > 0) {
+          pdf.setFillColor(198, 146, 43);
+          pdf.rect(margin + labelW, y + 1.5, fillW, 3.8, "F");
+        }
+
+        pdf.setFont("helvetica", "bold");
+        pdf.text(
+          cleanText(bar.formattedValue ?? String(bar.value)),
+          pageWidth - margin,
+          y + 4.5,
+          { align: "right" },
+        );
+        y += 7;
+      }
+      y += 4;
+    }
   }
 
   for (const section of report.sections) {

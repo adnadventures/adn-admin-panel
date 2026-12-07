@@ -2,15 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { Search, Trash2, X } from "lucide-react";
-import { deleteInvoice } from "@/actions/invoices";
+import { toast } from "sonner";
+import { deleteInvoice, toggleInvoiceActivation } from "@/actions/invoices";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ReportPdfButton } from "@/components/shared/report-pdf-button";
 import { SelectionCheckbox } from "@/components/shared/selection-checkbox";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import type { InvoiceActivationState } from "@/lib/data/invoices";
 import { formatMoney, type CurrencyCode } from "@/lib/finance/currency";
 import { formatDate } from "@/lib/format";
 import { reportBulkDelete, runBulkDelete } from "@/lib/bulk-delete";
@@ -54,13 +58,19 @@ function periodRange(period: Exclude<Period, "custom">, today: string): DateRang
 export function InvoiceSearch({
   invoices,
   canManage,
+  canDownload,
+  initialActivation,
   today,
 }: {
   invoices: Invoice[];
   canManage: boolean;
+  canDownload: boolean;
+  initialActivation: InvoiceActivationState;
   today: string;
 }) {
   const router = useRouter();
+  const [activation, setActivation] = useState<InvoiceActivationState>(initialActivation);
+  const [togglingActivation, startToggling] = useTransition();
   const [name, setName] = useState("");
   const [period, setPeriod] = useState<Period>("all-time");
   const [customRange, setCustomRange] = useState<DateRange>({ start: "", end: "" });
@@ -103,6 +113,13 @@ export function InvoiceSearch({
         formatReportAmount(total, currency),
       ]),
     ] as [string, string][],
+    charts: [{
+      title: "Invoices by status",
+      bars: (["draft", "sent", "partially_paid", "paid", "cancelled"] as const).map((status) => ({
+        label: statusLabels[status],
+        value: filteredInvoices.filter((inv) => inv.status === status).length,
+      })),
+    }],
     sections: [{
       title: "Invoice register",
       columns: ["Invoice", "Client", "Phone", "Destination", "Issue date", "Currency", "Total", "Paid", "Balance", "Status"],
@@ -133,10 +150,54 @@ export function InvoiceSearch({
     setSelectedIds(new Set());
   }
 
+  function handleActivationToggle(nextEnabled: boolean) {
+    startToggling(async () => {
+      const res = await toggleInvoiceActivation(nextEnabled);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setActivation({ enabled: res.enabled, activeInvoiceNo: res.activeInvoiceNo });
+      toast.success(
+        res.enabled
+          ? `Invoice Number Activation ON — reusing ${res.activeInvoiceNo}`
+          : "Invoice Number Activation OFF — sequential numbering resumed",
+      );
+      router.refresh();
+    });
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        {!invalidRange && <ReportPdfButton report={pdfReport} />}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {canManage ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3.5 py-2.5 text-sm shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <Switch
+                id="invoice-activation-toggle"
+                checked={activation.enabled}
+                disabled={togglingActivation}
+                onCheckedChange={handleActivationToggle}
+              />
+              <Label htmlFor="invoice-activation-toggle" className="cursor-pointer font-medium">
+                Invoice Number Activation
+              </Label>
+            </div>
+            <Badge variant={activation.enabled ? "default" : "outline"}>
+              {activation.enabled ? "ON" : "OFF"}
+            </Badge>
+            {activation.enabled && activation.activeInvoiceNo ? (
+              <span className="text-xs text-muted-foreground">
+                Reusing <strong className="text-foreground">{activation.activeInvoiceNo}</strong> for new invoices
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                New invoices receive sequential numbers
+              </span>
+            )}
+          </div>
+        ) : <div />}
+        {!invalidRange && canDownload && <ReportPdfButton report={pdfReport} canDownload={canDownload} />}
       </div>
       <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(8rem,0.8fr))_auto] sm:items-end">
         <div className="space-y-2">

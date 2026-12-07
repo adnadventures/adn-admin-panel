@@ -1,8 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import { adminDb } from "@/lib/firebase/admin";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/validators/settings";
 
-export async function getSettings(): Promise<AppSettings> {
+export const getSettings = cache(async (): Promise<AppSettings> => {
   const snap = await adminDb.collection("settings").doc("app").get();
   const d = snap.data() ?? {};
   return {
@@ -10,4 +11,4 @@ export async function getSettings(): Promise<AppSettings> {
     gst: { ...DEFAULT_SETTINGS.gst, ...d.gst },
     fx: { ...DEFAULT_SETTINGS.fx, ...d.fx },
   };
-}
+});

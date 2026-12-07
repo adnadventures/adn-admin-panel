@@ -274,17 +274,17 @@ export const vendorFormSchema = z
     status: z.enum(VENDOR_STATUSES).default("active"),
 
     // Contact details
-    contactPerson: z.string().trim().min(2, "Primary contact person is required").max(80, "Max 80 characters"),
+    contactPerson: optionalStr(80).default(""),
     designation: optionalStr(60).default(""),
     phone: phoneValidator(true),
     alternatePhone: phoneValidator(false).default(""),
     email: emailValidator(false).default(""),
 
     // Location
-    address: z.string().trim().min(3, "Address is required").max(300, "Max 300 characters"),
-    state: z.string().trim().min(2, "State is required").max(80, "Max 80 characters"),
+    address: optionalStr(300).default(""),
+    state: optionalStr(80).default(""),
     pincode: optionalStr(12).default(""),
-    destination: z.string().trim().min(2, "Destination / Region is required").max(100, "Max 100 characters"),
+    destination: optionalStr(100).default(""),
     locationUrl: optionalStr(300).refine((v) => v === "" || /^https?:\/\//.test(v), "Enter a valid URL (starting with http:// or https://)").default(""),
 
     // Images
@@ -296,15 +296,35 @@ export const vendorFormSchema = z
     hotelDetails: hotelDetailsSchema.optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.type === "travels") {
-      if (!data.travelsDetails) {
+    if (data.type === "hotel") {
+      if (!data.contactPerson || data.contactPerson.trim().length < 2) {
         ctx.addIssue({
           code: "custom",
-          path: ["travelsDetails"],
-          message: "Travels vendor details are required",
+          path: ["contactPerson"],
+          message: "Primary contact person is required",
         });
       }
-    } else if (data.type === "hotel") {
+      if (!data.address || data.address.trim().length < 3) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["address"],
+          message: "Address is required",
+        });
+      }
+      if (!data.state || data.state.trim().length < 2) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["state"],
+          message: "State is required",
+        });
+      }
+      if (!data.destination || data.destination.trim().length < 2) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["destination"],
+          message: "Destination / Region is required",
+        });
+      }
       if (!data.hotelDetails) {
         ctx.addIssue({
           code: "custom",

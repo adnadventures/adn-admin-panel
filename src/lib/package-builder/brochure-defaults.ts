@@ -81,20 +81,78 @@ export type PaymentDetails = {
   testimonial: string;
 };
 
+export type TransportType = 'airplane' | 'bus' | 'train';
+
+export type AirplaneDetails = {
+  airlineName: string;
+  airlineLogo: string | null;
+  flightNumber: string;
+  passengerName: string;
+  pnr: string;
+  fromAirport: string;
+  toAirport: string;
+  departureDate: string;
+  departureTime: string;
+  arrivalDate: string;
+  arrivalTime: string;
+  terminal: string;
+  gate: string;
+  seatNumber: string;
+  cabinClass: string;
+  baggageAllowance: string;
+  status: string;
+  additionalInfo: string;
+};
+
+export type BusDetails = {
+  operatorName: string;
+  operatorLogo: string | null;
+  passengerName: string;
+  ticketNumber: string;
+  pnr: string;
+  fromLocation: string;
+  toLocation: string;
+  boardingPoint: string;
+  droppingPoint: string;
+  journeyDate: string;
+  boardingTime: string;
+  arrivalTime: string;
+  busType: string;
+  seatNumber: string;
+  boardingAddress: string;
+  contactInfo: string;
+  additionalInfo: string;
+};
+
 export type TrainLegDetails = {
   routeTitle: string;
   description: string;
   trainNumber: string;
   trainName: string;
+  passengerName?: string;
+  pnrNumber?: string;
+  fromStation?: string;
+  toStation?: string;
+  journeyDate?: string;
   departureStation: string;
   departureTime: string;
+  arrivalTime?: string;
+  coachNumber?: string;
+  seatNumber?: string;
   trainClass: string;
+  boardingStation?: string;
+  boardingTime?: string;
+  ticketStatus?: string;
   ticketInfo: string;
   boardingRoute: string;
   includedLabel: string;
+  additionalInfo?: string;
 };
 
 export type TrainDetails = {
+  transportType?: TransportType;
+  airplane?: AirplaneDetails;
+  bus?: BusDetails;
   dayRange: string;
   dayLabel: string;
   journeyTitle: string;
@@ -103,6 +161,8 @@ export type TrainDetails = {
   returnLeg: TrainLegDetails;
   confirmationText: string;
 };
+
+export type PageVisibility = Record<PageKey, boolean>;
 
 export type BrochureData = {
   cover: CoverData;
@@ -120,6 +180,7 @@ export type BrochureData = {
   paymentCharges: PaymentCharge[];
   cancellation: TextItem[];
   payment: PaymentDetails;
+  pageVisibility?: PageVisibility;
 };
 
 export type PageKey =
@@ -131,7 +192,6 @@ export type PageKey =
   | 'train'
   | 'gallery'
   | 'terms'
-  | 'cancel'
   | 'payment';
 
 export const DEFAULT_GALLERY_IMAGES = [
@@ -152,7 +212,51 @@ export const buildDefaultGallery = (): GalleryItem[] =>
     name: item.name,
   }));
 
+export const defaultAirplaneDetails = (): AirplaneDetails => ({
+  airlineName: '',
+  airlineLogo: null,
+  flightNumber: '',
+  passengerName: '',
+  pnr: '',
+  fromAirport: '',
+  toAirport: '',
+  departureDate: '',
+  departureTime: '',
+  arrivalDate: '',
+  arrivalTime: '',
+  terminal: '',
+  gate: '',
+  seatNumber: '',
+  cabinClass: '',
+  baggageAllowance: '',
+  status: '',
+  additionalInfo: '',
+});
+
+export const defaultBusDetails = (): BusDetails => ({
+  operatorName: '',
+  operatorLogo: null,
+  passengerName: '',
+  ticketNumber: '',
+  pnr: '',
+  fromLocation: '',
+  toLocation: '',
+  boardingPoint: '',
+  droppingPoint: '',
+  journeyDate: '',
+  boardingTime: '',
+  arrivalTime: '',
+  busType: '',
+  seatNumber: '',
+  boardingAddress: '',
+  contactInfo: '',
+  additionalInfo: '',
+});
+
 export const defaultTrainDetails = (): TrainDetails => ({
+  transportType: 'train',
+  airplane: defaultAirplaneDetails(),
+  bus: defaultBusDetails(),
   dayRange: '',
   dayLabel: '',
   journeyTitle: '',
@@ -183,6 +287,23 @@ export const defaultTrainDetails = (): TrainDetails => ({
   },
   confirmationText: '',
 });
+
+export const defaultPageVisibility = (): PageVisibility => ({
+  cover: true,
+  why: true,
+  days: true,
+  incl: true,
+  price: true,
+  train: true,
+  gallery: true,
+  terms: true,
+  payment: true,
+});
+
+export const isPageVisible = (
+  data: Pick<BrochureData, 'pageVisibility'>,
+  key: PageKey,
+): boolean => data.pageVisibility?.[key] !== false;
 
 export const defaultData = (): BrochureData => ({
   cover: {
@@ -296,6 +417,7 @@ export const defaultData = (): BrochureData => ({
     rating: 4.9,
     testimonial: 'Best trip we ever had! Everything was perfectly organized and the guides were amazing.',
   },
+  pageVisibility: defaultPageVisibility(),
 });
 
 export const PAGES: { key: PageKey; label: string }[] = [
@@ -304,9 +426,8 @@ export const PAGES: { key: PageKey; label: string }[] = [
   { key: 'days', label: 'Itinerary' },
   { key: 'incl', label: 'Inclusions & Exclusions' },
   { key: 'price', label: 'Price Chart' },
-  { key: 'train', label: 'Train' },
+  { key: 'train', label: 'Transport Information' },
   { key: 'gallery', label: 'Customer Gallery' },
   { key: 'terms', label: 'Terms & Policies' },
-  { key: 'cancel', label: 'Cancellation Policy' },
   { key: 'payment', label: 'Payment Details' },
 ];

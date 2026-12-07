@@ -24,6 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Company Expenses", href: "/company-expenses", roles: MGMT, module: "finance" },
   { label: "Analytics", href: "/analytics", roles: MGMT, module: "analytics" },
   { label: "Targets", href: "/targets", roles: [...MGMT, "employee"], module: "targets" },
+  { label: "Payslips", href: "/payslips", roles: [...MGMT, "employee"], module: "payslips" },
   { label: "Settings", href: "/settings", roles: ["admin"], module: null },
 ];
 
@@ -43,5 +44,8 @@ export function canAccessModule(
 }
 
 export function getDefaultPath(user: Pick<SessionUser, "role" | "modules">) {
+  if (user.role === "employee" && user.modules?.includes("targets")) {
+    return "/targets";
+  }
   return NAV_ITEMS.find((item) => canAccessNavItem(user, item))?.href ?? "/login";
 }

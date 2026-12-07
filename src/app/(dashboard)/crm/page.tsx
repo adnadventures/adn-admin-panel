@@ -10,12 +10,14 @@ export const metadata = {
 };
 
 export default async function CrmPage() {
-  await requireModule("crm");
+  const user = await requireModule("crm");
+  const isEmployeeView = user.role === "employee";
+  const viewerUid = isEmployeeView ? user.uid : undefined;
   const [stages, leads, employees, activities, orderSources] = await Promise.all([
     listCrmStages(),
-    listPipelineLeads(),
-    listCrmEmployees(),
-    listCrmActivities(),
+    listPipelineLeads(viewerUid),
+    isEmployeeView ? Promise.resolve([]) : listCrmEmployees(),
+    listCrmActivities(viewerUid ? { viewerUid } : undefined),
     listOrderSources(),
   ]);
 
@@ -28,6 +30,7 @@ export default async function CrmPage() {
       initialOrderSources={orderSources
         .filter((s) => s.active)
         .map((s) => ({ id: s.id, name: s.name }))}
+      isEmployeeView={isEmployeeView}
     />
   );
 }

@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { createInvoice, updateInvoice, uploadInvoiceDocument } from "@/actions/invoices";
+import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -194,6 +195,12 @@ export function InvoiceForm({
   suggestedInvoiceNo,
   today,
   invoice = null,
+  showPageHeader = false,
+  headerTitle,
+  headerDescription,
+  backHref,
+  backLabel,
+  activationBanner,
 }: {
   bookings: InvoiceBookingOption[];
   business: AppSettings["business"];
@@ -202,6 +209,12 @@ export function InvoiceForm({
   suggestedInvoiceNo: string;
   today: string;
   invoice?: Invoice | null;
+  showPageHeader?: boolean;
+  headerTitle?: string;
+  headerDescription?: string;
+  backHref?: string;
+  backLabel?: string;
+  activationBanner?: React.ReactNode;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -210,7 +223,7 @@ export function InvoiceForm({
   const defaultValues = initialValues(today, invoice, defaultTax, suggestedInvoiceNo);
   const [durationNights, setDurationNights] = useState(() => durationCounts(defaultValues.package.duration).nights);
   const [durationDays, setDurationDays] = useState(() => durationCounts(defaultValues.package.duration).days);
-  const { register, control, handleSubmit, setValue, formState: { errors } } = useForm<InvoiceInput>({
+  const { register, control, handleSubmit, setValue, formState: { errors, isDirty } } = useForm<InvoiceInput>({
     resolver: zodResolver(invoiceInputSchema),
     defaultValues,
   });
@@ -353,11 +366,24 @@ export function InvoiceForm({
   }
 
   return (
-    <form
-      noValidate
-      onSubmit={handleSubmit(onSubmit, () => toast.error("Please correct the highlighted fields before saving."))}
-      className="space-y-5"
-    >
+    <>
+      {showPageHeader && (
+        <PageHeader
+          title={headerTitle || (invoice ? `Edit ${invoice.invoiceNo}` : "Create Invoice")}
+          description={headerDescription}
+          backHref={backHref || (invoice ? `/invoices/${invoice.id}` : "/invoices")}
+          backLabel={backLabel || "Back to Invoices"}
+          hasUnsavedChanges={isDirty}
+          confirmTitle="Unsaved Changes"
+          confirmMessage="You have unsaved changes. Are you sure you want to leave this page?"
+        />
+      )}
+      {activationBanner}
+      <form
+        noValidate
+        onSubmit={handleSubmit(onSubmit, () => toast.error("Please correct the highlighted fields before saving."))}
+        className="space-y-5"
+      >
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)]">
         <div className="space-y-5">
           <Card>
@@ -640,7 +666,8 @@ export function InvoiceForm({
           className="w-full sm:ml-auto sm:w-auto"
         />
       </div>
-    </form>
+      </form>
+    </>
   );
 }
 

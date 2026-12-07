@@ -69,10 +69,12 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="w-full max-w-sm space-y-5">
-      <div>
-        <h2 className="text-2xl font-bold">Welcome back</h2>
-        <p className="text-muted-foreground text-sm">Sign in to manage ADN Adventures</p>
+    <form onSubmit={handleSubmit(onSubmit)} className="w-full space-y-5">
+      <div className="space-y-1.5">
+        <h2 className="text-2xl font-bold tracking-tight">Welcome back</h2>
+        <p className="text-muted-foreground text-sm">
+          Sign in with your username or email to continue
+        </p>
       </div>
 
       <div className="space-y-2">

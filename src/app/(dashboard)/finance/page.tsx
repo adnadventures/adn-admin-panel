@@ -3,10 +3,11 @@ import { requireModule } from "@/lib/auth/session";
 import { listExpenses } from "@/lib/data/expenses";
 import { listInvoices } from "@/lib/data/invoices";
 import { todayIST } from "@/lib/format";
+import { canDownloadReports } from "@/types/roles";
 import { FinanceDashboard } from "./finance-dashboard";
 
 export default async function Page() {
-  await requireModule("finance");
+  const user = await requireModule("finance");
   const [invoices, allExpenses] = await Promise.all([
     listInvoices(),
     listExpenses(),
@@ -46,6 +47,7 @@ export default async function Page() {
         bookingExpenses={bookingExpenses}
         companyExpenses={companyExpenses}
         today={todayIST()}
+        canDownload={canDownloadReports(user)}
       />
     </>
   );

@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/shared/page-header";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { getPackage } from "@/lib/data/packages";
 import { getSettings } from "@/lib/settings";
@@ -12,9 +11,13 @@ export default async function EditPackagePage({ params }: { params: Promise<{ id
   if (!pkg) notFound();
 
   return (
-    <>
-      <PageHeader title={`Edit ${pkg.name}`} />
-      <PackageForm pkg={pkg} rates={settings.fx.rates} />
-    </>
+    <PackageForm
+      pkg={pkg}
+      rates={settings.fx.rates}
+      showPageHeader
+      headerTitle={`Edit ${pkg.name}`}
+      backHref={`/packages/${pkg.id}`}
+      backLabel="Back to Package"
+    />
   );
 }

@@ -10,6 +10,7 @@ import { getBooking, listMembers } from "@/lib/data/bookings";
 import { listExpensesForBooking } from "@/lib/data/expenses";
 import { listOrderSources } from "@/lib/data/order-sources";
 import { getPackage } from "@/lib/data/packages";
+import { listActiveVendors } from "@/lib/data/vendors";
 import { formatMoney } from "@/lib/finance/currency";
 import { convertMoneyEntryAmount } from "@/lib/finance/fx";
 import { pricePerPerson } from "@/lib/finance/pricing";
@@ -89,13 +90,21 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const booking = await getBooking(id);
   if (!booking) notFound();
 
-  const [members, sources, pkg, expenses, settings] = await Promise.all([
+  const [members, sources, pkg, expenses, settings, activeVendors] = await Promise.all([
     listMembers(id),
     listOrderSources(),
-    getPackage(booking.packageId),
+    booking.packageId ? getPackage(booking.packageId) : Promise.resolve(null),
     user.role === "admin" || user.role === "manager" ? listExpensesForBooking(id) : Promise.resolve([]),
     user.role === "admin" || user.role === "manager" ? getSettings() : Promise.resolve(null),
+    user.role === "admin" || user.role === "manager" ? listActiveVendors() : Promise.resolve([]),
   ]);
+
+  const vendorOptions = [
+    ...(booking.vendors ?? []).map((v) => ({ id: v.id, name: v.name, type: v.type })),
+    ...activeVendors
+      .filter((av) => !(booking.vendors ?? []).some((bv) => bv.id === av.id))
+      .map((av) => ({ id: av.id, name: av.name, type: av.type })),
+  ];
 
   const active = members.filter((m) => m.status === "active");
   const gender: Record<Gender, number> = { male: 0, female: 0, other: 0 };
@@ -131,6 +140,24 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           <CardHeader><CardTitle>Overview</CardTitle></CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <Field label="Booked person">{booking.contactName || "—"}</Field>
+            <Field label="Booked person phone">
+              {booking.contactPhone ? (
+                <a href={`tel:${booking.contactPhone.replace(/\s+/g, "")}`} className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
+                  <Phone className="size-3.5" />
+                  {booking.contactPhone}
+                </a>
+              ) : (
+                "—"
+              )}
+            </Field>
+            <Field label="Package">
+              {booking.packageName || "—"}
+              {booking.isCustomPackage ? (
+                <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  Custom
+                </span>
+              ) : null}
+            </Field>
             <Field label="Status"><BookingStatusBadge b={booking} /></Field>
             <Field label="Slots"><SlotMeter b={booking} /></Field>
             <Field label="Travel">
@@ -296,8 +323,10 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
       {(user.role === "admin" || user.role === "manager") && (
         <BookingExpensesPanel
           bookingId={id}
+          bookingTitle={booking.title}
           currency={booking.currency}
           expenses={expenses}
+          vendors={vendorOptions}
           today={todayIST()}
         />
       )}

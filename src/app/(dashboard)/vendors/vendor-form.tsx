@@ -369,7 +369,8 @@ export function VendorForm({ vendor }: { vendor: Vendor | null }) {
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
               <Label htmlFor="vendor-contactPerson">
-                Primary Contact Person <span className="text-destructive">*</span>
+                Primary Contact Person{" "}
+                {selectedType === "hotel" && <span className="text-destructive">*</span>}
               </Label>
               <Input
                 id="vendor-contactPerson"
@@ -458,7 +459,8 @@ export function VendorForm({ vendor }: { vendor: Vendor | null }) {
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="vendor-address">
-              Street / Property Address <span className="text-destructive">*</span>
+              Street / Property Address{" "}
+              {selectedType === "hotel" && <span className="text-destructive">*</span>}
             </Label>
             <Input
               id="vendor-address"
@@ -471,7 +473,7 @@ export function VendorForm({ vendor }: { vendor: Vendor | null }) {
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
               <Label htmlFor="vendor-state">
-                State <span className="text-destructive">*</span>
+                State {selectedType === "hotel" && <span className="text-destructive">*</span>}
               </Label>
               <Input
                 id="vendor-state"
@@ -499,7 +501,7 @@ export function VendorForm({ vendor }: { vendor: Vendor | null }) {
                 }
                 error={errors.destination?.message}
                 label="Primary Destination"
-                required
+                required={selectedType === "hotel"}
               />
             </div>
           </div>
