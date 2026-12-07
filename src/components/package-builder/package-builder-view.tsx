@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   defaultData,
+  defaultTrainDetails,
   PAGES,
   uid,
   GOLD,
@@ -24,8 +25,11 @@ import {
   PAGE_HEIGHT,
   type BrochureData,
   type PageKey,
+  type TrainDetails,
+  type TrainLegDetails,
 } from '@/lib/package-builder/brochure-defaults';
 import { BrochurePage, buildPageList } from '@/components/package-builder/brochure-pages';
+import './brochure.css';
 import {
   Field,
   TextInput,
@@ -61,6 +65,13 @@ const migrateSavedData = (saved: unknown): BrochureData => {
     exclusions: Array.isArray(next.exclusions) && next.exclusions.length ? next.exclusions : fresh.exclusions,
     priceRows: Array.isArray(next.priceRows) && next.priceRows.length ? next.priceRows : fresh.priceRows,
     priceNotes: Array.isArray(next.priceNotes) && next.priceNotes.length ? next.priceNotes : fresh.priceNotes,
+    train: {
+      ...defaultTrainDetails(),
+      ...(next.train || {}),
+      journeyPoints: Array.isArray(next.train?.journeyPoints) ? next.train.journeyPoints : [],
+      onward: { ...defaultTrainDetails().onward, ...(next.train?.onward || {}) },
+      returnLeg: { ...defaultTrainDetails().returnLeg, ...(next.train?.returnLeg || {}) },
+    },
     gallery: Array.isArray(next.gallery) && next.gallery.length ? next.gallery : fresh.gallery,
     terms: Array.isArray(next.terms) && next.terms.length ? next.terms : fresh.terms,
     paymentCharges: Array.isArray(next.paymentCharges) && next.paymentCharges.length ? next.paymentCharges : fresh.paymentCharges,
@@ -166,20 +177,34 @@ export function PackageBuilderView() {
   };
 
   const generatePDF = async () => {
-    if (!exportRef.current) return;
+    if (!exportRef.current || generating) return;
     setGenerating(true);
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 40));
     try {
-      if (document.fonts) {
-        await document.fonts.ready;
-      }
-      const pages = Array.from(exportRef.current.querySelectorAll('.brochure-page')) as HTMLElement[];
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const exportRootEl = exportRef.current;
+      const imgs = Array.from(exportRootEl.querySelectorAll('img'));
+      await Promise.all([
+        document.fonts ? document.fonts.ready : Promise.resolve(),
+        ...imgs.map((img) => {
+          if (img.complete) {
+            return typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve();
+          }
+          return new Promise<void>((resolve) => {
+            img.addEventListener('load', () => resolve(), { once: true });
+            img.addEventListener('error', () => resolve(), { once: true });
+          });
+        }),
+      ]);
+
+      const pages = Array.from(exportRootEl.querySelectorAll('.brochure-page')) as HTMLElement[];
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
 
       for (let i = 0; i < pages.length; i++) {
-        const canvas = await html2canvas(pages[i], {
+        const targetPage = pages[i];
+        const canvas = await html2canvas(targetPage, {
           scale: 2,
           useCORS: true,
+          logging: false,
           backgroundColor: '#ffffff',
           width: PAGE_WIDTH,
           height: PAGE_HEIGHT,
@@ -187,9 +212,25 @@ export function PackageBuilderView() {
           windowHeight: PAGE_HEIGHT,
           scrollX: 0,
           scrollY: 0,
+          ignoreElements: (el) => {
+            if (el === document.documentElement || el === document.head || document.head.contains(el)) {
+              return false;
+            }
+            if (el.contains(targetPage) || targetPage.contains(el)) {
+              return false;
+            }
+            return true;
+          },
           onclone: (clonedDocument) => {
+            const fixStyle = clonedDocument.createElement('style');
+            fixStyle.textContent = `
+              img { display: inline !important; vertical-align: baseline !important; }
+              .brochure-page img { display: block !important; }
+            `;
+            clonedDocument.head.appendChild(fixStyle);
+
             const exportRoot = clonedDocument.querySelector('[data-export-root]');
-            const clonedPage = exportRoot?.querySelectorAll('.brochure-page')[i] as HTMLElement | undefined;
+            const clonedPage = exportRoot?.querySelector('.brochure-page') as HTMLElement | null;
             if (clonedPage) {
               clonedPage.style.width = `${PAGE_WIDTH}px`;
               clonedPage.style.height = `${PAGE_HEIGHT}px`;
@@ -197,14 +238,15 @@ export function PackageBuilderView() {
             }
           },
         });
-        const img = canvas.toDataURL('image/jpeg', 0.92);
-        if (i > 0) pdf.addPage('a4', 'landscape');
-        pdf.addImage(img, 'JPEG', 0, 0, 297, 210);
+        const img = canvas.toDataURL('image/jpeg', 0.9);
+        if (i > 0) pdf.addPage('a4', 'portrait');
+        pdf.addImage(img, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        await new Promise((r) => setTimeout(r, 0));
       }
       const name = (data.cover.destination || 'package').toString().toLowerCase().replace(/\s+/g, '-');
       pdf.save(`adn-${name}-tour-package.pdf`);
-    } catch (e: any) {
-      window.alert('PDF generation failed: ' + (e?.message || String(e)));
+    } catch (e: unknown) {
+      window.alert('PDF generation failed: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       setGenerating(false);
     }
@@ -280,9 +322,9 @@ export function PackageBuilderView() {
         ))}
       </nav>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
         {/* Editor panel */}
-        <aside className="w-[420px] shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-6">
+        <aside className="w-full shrink-0 border-b border-slate-200 bg-white p-4 sm:p-6 lg:w-[420px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
           <Editor
             active={active}
             data={data}
@@ -295,10 +337,10 @@ export function PackageBuilderView() {
         </aside>
 
         {/* Live Preview */}
-        <main ref={previewWrap} className="flex-1 overflow-auto bg-slate-200 p-6">
+        <main ref={previewWrap} className="min-h-[420px] flex-1 overflow-auto bg-slate-200 p-4 sm:p-6">
           <div className="mx-auto" style={{ width: PAGE_WIDTH * scale }}>
             <div className="mb-2 text-center text-xs font-medium text-slate-500">
-              Live Preview · Landscape A4 · 297 × 210 mm
+              Live Preview · Portrait A4 · 210 × 297 mm
             </div>
             <div
               className="brochure-scale-wrap shadow-2xl"
@@ -575,6 +617,15 @@ function Editor({
             })
           }
         />
+        <ImageUpload
+          label="Cover Background Image"
+          value={c.bgImage ?? null}
+          onChange={(v) =>
+            set((d) => {
+              d.cover.bgImage = v;
+            })
+          }
+        />
         <Field label="Destination Name">
           <TextInput
             value={c.destination}
@@ -843,26 +894,12 @@ function Editor({
     );
   }
 
+  if (active === 'train') {
+    return <TrainEditor train={data.train ?? defaultTrainDetails()} set={set} />;
+  }
+
   if (active === 'gallery') {
-    return (
-      <div>
-        <SectionTitle>Customer Gallery (up to 10)</SectionTitle>
-        <div className="grid grid-cols-2 gap-2">
-          {data.gallery.map((g, i) => (
-            <ImageUpload
-              key={g.id}
-              label={`Image ${i + 1}`}
-              value={g.img}
-              onChange={(v) =>
-                set((d) => {
-                  d.gallery[i].img = v;
-                })
-              }
-            />
-          ))}
-        </div>
-      </div>
-    );
+    return <GalleryEditor gallery={data.gallery} set={set} />;
   }
 
   if (active === 'terms') {
@@ -983,4 +1020,338 @@ function Editor({
   }
 
   return null;
+}
+
+function GalleryEditor({
+  gallery,
+  set,
+}: {
+  gallery: BrochureData['gallery'];
+  set: (fn: (draft: BrochureData) => void) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleAddFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setUploading(true);
+    setError(null);
+
+    try {
+      const readAsDataUrl = (file: File) =>
+        new Promise<{ img: string; name: string }>((resolve, reject) => {
+          if (!file.type.startsWith('image/')) {
+            reject(new Error(`"${file.name}" is not a supported image file.`));
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              resolve({ img: reader.result, name: file.name });
+            } else {
+              reject(new Error(`Could not read "${file.name}".`));
+            }
+          };
+          reader.onerror = () => reject(new Error(`Failed to load "${file.name}".`));
+          reader.readAsDataURL(file);
+        });
+
+      const results = await Promise.all(files.map(readAsDataUrl));
+      set((d) => {
+        const existing = new Set(d.gallery.map((g) => g.img).filter(Boolean));
+        let added = 0;
+        for (const item of results) {
+          if (!existing.has(item.img)) {
+            existing.add(item.img);
+            d.gallery.push({ id: uid(), img: item.img, name: item.name });
+            added++;
+          }
+        }
+        if (added === 0 && results.length > 0) {
+          setError('Selected image(s) are already in the gallery.');
+        }
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to upload image. Please try again.');
+    } finally {
+      setUploading(false);
+      if (inputRef.current) {
+        inputRef.current.value = '';
+      }
+    }
+  };
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+        <h2
+          className="text-lg font-bold text-slate-800"
+          style={{ fontFamily: 'Playfair Display, Georgia, serif' }}
+        >
+          Customer Gallery ({gallery.length})
+        </h2>
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={uploading}
+          className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 disabled:opacity-60"
+          style={{ background: GOLD }}
+        >
+          {uploading ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+          <span>{uploading ? 'Adding…' : 'Add Image'}</span>
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/jpg"
+          multiple
+          hidden
+          onChange={handleAddFiles}
+        />
+      </div>
+
+      {error && (
+        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+          {error}
+        </div>
+      )}
+
+      {gallery.length === 0 ? (
+        <div className="rounded-lg border-2 border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+          No gallery images yet. Click <strong>Add Image</strong> above to upload customer photos.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {gallery.map((g, i) => (
+            <div
+              key={g.id}
+              className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5"
+            >
+              <ImageUpload
+                label={`Image ${i + 1}`}
+                value={g.img}
+                vertical
+                onChange={(v) =>
+                  set((d) => {
+                    if (v === null) {
+                      d.gallery = d.gallery.filter((item) => item.id !== g.id);
+                    } else {
+                      const target = d.gallery.find((item) => item.id === g.id);
+                      if (target) target.img = v;
+                    }
+                  })
+                }
+              />
+              {!g.img && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    set((d) => {
+                      d.gallery = d.gallery.filter((item) => item.id !== g.id);
+                    })
+                  }
+                  className="mt-1.5 flex w-full items-center justify-center gap-1 rounded border border-red-200 bg-red-50/80 px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-100 hover:text-red-700"
+                >
+                  <Trash2 size={13} />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TrainLegFields({
+  title,
+  leg,
+  onFieldChange,
+}: {
+  title: string;
+  leg: TrainLegDetails;
+  onFieldChange: (key: keyof TrainLegDetails, val: string) => void;
+}) {
+  return (
+    <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+      <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
+        {title}
+      </div>
+      <Field label="Route / Journey Title">
+        <TextInput
+          placeholder="e.g. CHENNAI TO JAMMU TAWI"
+          value={leg.routeTitle}
+          onChange={(e) => onFieldChange('routeTitle', e.target.value)}
+        />
+      </Field>
+      <Field label="Train Description">
+        <TextInput
+          placeholder="e.g. Sleeper Class Train Ticket"
+          value={leg.description}
+          onChange={(e) => onFieldChange('description', e.target.value)}
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Train Number">
+          <TextInput
+            placeholder="e.g. 16031"
+            value={leg.trainNumber}
+            onChange={(e) => onFieldChange('trainNumber', e.target.value)}
+          />
+        </Field>
+        <Field label="Train Name">
+          <TextInput
+            placeholder="e.g. Andaman Express"
+            value={leg.trainName}
+            onChange={(e) => onFieldChange('trainName', e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Departure Station">
+          <TextInput
+            placeholder="e.g. Chennai Central (MAS)"
+            value={leg.departureStation}
+            onChange={(e) => onFieldChange('departureStation', e.target.value)}
+          />
+        </Field>
+        <Field label="Departure Time">
+          <TextInput
+            placeholder="e.g. 05:10 AM"
+            value={leg.departureTime}
+            onChange={(e) => onFieldChange('departureTime', e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Class">
+          <TextInput
+            placeholder="e.g. Sleeper Class"
+            value={leg.trainClass}
+            onChange={(e) => onFieldChange('trainClass', e.target.value)}
+          />
+        </Field>
+        <Field label="Ticket Information">
+          <TextInput
+            placeholder="e.g. Return ticket included"
+            value={leg.ticketInfo}
+            onChange={(e) => onFieldChange('ticketInfo', e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Boarding Pass Route">
+          <TextInput
+            placeholder="e.g. MAS → JAT"
+            value={leg.boardingRoute}
+            onChange={(e) => onFieldChange('boardingRoute', e.target.value)}
+          />
+        </Field>
+        <Field label="Included Ticket Label">
+          <TextInput
+            placeholder="e.g. INCLUDED"
+            value={leg.includedLabel}
+            onChange={(e) => onFieldChange('includedLabel', e.target.value)}
+          />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
+function TrainEditor({
+  train,
+  set,
+}: {
+  train: TrainDetails;
+  set: (fn: (draft: BrochureData) => void) => void;
+}) {
+  const updateTrain = (fn: (t: TrainDetails) => void) => {
+    set((d) => {
+      if (!d.train) d.train = defaultTrainDetails();
+      fn(d.train);
+    });
+  };
+
+  return (
+    <div>
+      <SectionTitle>Train Details</SectionTitle>
+
+      <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+        <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
+          Return Journey Information
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Day Range">
+            <TextInput
+              placeholder="e.g. 08–09"
+              value={train.dayRange}
+              onChange={(e) => updateTrain((t) => { t.dayRange = e.target.value; })}
+            />
+          </Field>
+          <Field label="Day Label">
+            <TextInput
+              placeholder="e.g. DAY 8 & 9"
+              value={train.dayLabel}
+              onChange={(e) => updateTrain((t) => { t.dayLabel = e.target.value; })}
+            />
+          </Field>
+        </div>
+        <Field label="Journey Title">
+          <TextInput
+            placeholder="e.g. Return to Chennai"
+            value={train.journeyTitle}
+            onChange={(e) => updateTrain((t) => { t.journeyTitle = e.target.value; })}
+          />
+        </Field>
+        <ListEditor
+          label="Journey Description Points"
+          items={train.journeyPoints}
+          onChange={(v) => updateTrain((t) => { t.journeyPoints = v; })}
+        />
+      </div>
+
+      <TrainLegFields
+        title="Onward Journey"
+        leg={train.onward}
+        onFieldChange={(key, val) =>
+          updateTrain((t) => {
+            t.onward[key] = val;
+          })
+        }
+      />
+
+      <TrainLegFields
+        title="Return Journey"
+        leg={train.returnLeg}
+        onFieldChange={(key, val) =>
+          updateTrain((t) => {
+            t.returnLeg[key] = val;
+          })
+        }
+      />
+
+      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+        <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
+          Bottom Confirmation
+        </div>
+        <Field label="Confirmation Banner Text">
+          <TextArea
+            rows={2}
+            placeholder="e.g. Both onward and return Sleeper Class train tickets are INCLUDED in the package."
+            value={train.confirmationText}
+            onChange={(e) =>
+              updateTrain((t) => {
+                t.confirmationText = e.target.value;
+              })
+            }
+          />
+        </Field>
+      </div>
+    </div>
+  );
 }

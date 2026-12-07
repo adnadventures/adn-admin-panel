@@ -1,9 +1,9 @@
-export const GOLD = '#D4A94A';
-export const MAROON = '#7A2E3A';
-export const NAVY = '#2C3E50';
-export const CREAM = '#F3EDE3';
-export const PAGE_WIDTH = 1122.52;
-export const PAGE_HEIGHT = 793.7;
+export const GOLD = '#D4AF37';
+export const MAROON = '#BE185D';
+export const NAVY = '#1B1464';
+export const CREAM = '#F8FAFF';
+export const PAGE_WIDTH = 794;
+export const PAGE_HEIGHT = 1123;
 
 let idc = 0;
 export const uid = (): string => `id_${Date.now()}_${idc++}`;
@@ -13,6 +13,7 @@ export const withIds = <T extends Record<string, unknown>>(arr: T[]): (T & { id:
 
 export type CoverData = {
   logo: string | null;
+  bgImage?: string | null;
   destination: string;
   nights: number | string;
   days: number | string;
@@ -80,6 +81,29 @@ export type PaymentDetails = {
   testimonial: string;
 };
 
+export type TrainLegDetails = {
+  routeTitle: string;
+  description: string;
+  trainNumber: string;
+  trainName: string;
+  departureStation: string;
+  departureTime: string;
+  trainClass: string;
+  ticketInfo: string;
+  boardingRoute: string;
+  includedLabel: string;
+};
+
+export type TrainDetails = {
+  dayRange: string;
+  dayLabel: string;
+  journeyTitle: string;
+  journeyPoints: TextItem[];
+  onward: TrainLegDetails;
+  returnLeg: TrainLegDetails;
+  confirmationText: string;
+};
+
 export type BrochureData = {
   cover: CoverData;
   why: WhyItem[];
@@ -89,6 +113,7 @@ export type BrochureData = {
   exclusions: TextItem[];
   priceRows: PriceRow[];
   priceNotes: TextItem[];
+  train?: TrainDetails;
   gallery: GalleryItem[];
   advancePct: number | string;
   terms: TextItem[];
@@ -103,6 +128,7 @@ export type PageKey =
   | 'days'
   | 'incl'
   | 'price'
+  | 'train'
   | 'gallery'
   | 'terms'
   | 'cancel'
@@ -126,9 +152,42 @@ export const buildDefaultGallery = (): GalleryItem[] =>
     name: item.name,
   }));
 
+export const defaultTrainDetails = (): TrainDetails => ({
+  dayRange: '',
+  dayLabel: '',
+  journeyTitle: '',
+  journeyPoints: [],
+  onward: {
+    routeTitle: '',
+    description: '',
+    trainNumber: '',
+    trainName: '',
+    departureStation: '',
+    departureTime: '',
+    trainClass: '',
+    ticketInfo: '',
+    boardingRoute: '',
+    includedLabel: '',
+  },
+  returnLeg: {
+    routeTitle: '',
+    description: '',
+    trainNumber: '',
+    trainName: '',
+    departureStation: '',
+    departureTime: '',
+    trainClass: '',
+    ticketInfo: '',
+    boardingRoute: '',
+    includedLabel: '',
+  },
+  confirmationText: '',
+});
+
 export const defaultData = (): BrochureData => ({
   cover: {
     logo: null,
+    bgImage: null,
     destination: 'VAGAMON',
     nights: 2,
     days: 3,
@@ -204,6 +263,7 @@ export const defaultData = (): BrochureData => ({
     { text: "Everything under 'Inclusions' is provided; items under 'Exclusions' are payable separately." },
     { text: 'Price may vary depending on your location.' },
   ]),
+  train: defaultTrainDetails(),
   gallery: buildDefaultGallery(),
   advancePct: 40,
   terms: withIds([
@@ -244,6 +304,7 @@ export const PAGES: { key: PageKey; label: string }[] = [
   { key: 'days', label: 'Itinerary' },
   { key: 'incl', label: 'Inclusions & Exclusions' },
   { key: 'price', label: 'Price Chart' },
+  { key: 'train', label: 'Train' },
   { key: 'gallery', label: 'Customer Gallery' },
   { key: 'terms', label: 'Terms & Policies' },
   { key: 'cancel', label: 'Cancellation Policy' },

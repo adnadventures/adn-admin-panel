@@ -157,23 +157,23 @@
 
 /* Package Builder Brochure styles */
 .brochure-serif {
-  font-family: "Playfair Display", Georgia, serif;
+  font-family: "Fraunces", Georgia, serif;
 }
 .brochure-body {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .brochure-page {
-  width: 1122.52px;
-  height: 793.7px;
+  width: 794px;
+  height: 1123px;
   background: #ffffff;
   position: relative;
   overflow: hidden;
-  color: #1a1a1a;
+  color: #0F172A;
 }
 
 .brochure-scale-wrap {
-  width: 1122.52px;
-  height: 793.7px;
+  width: 794px;
+  height: 1123px;
   transform-origin: top left;
 }

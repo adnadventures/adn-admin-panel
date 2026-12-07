@@ -54,6 +54,7 @@ export function BookingForm({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [submitting, setSubmitting] = useState(false);
   const [destinationFilter, setDestinationFilter] = useState("");
   const [vendorTypeFilter, setVendorTypeFilter] = useState<"all" | "travels" | "hotel" | "selected">("all");
 
@@ -146,18 +147,31 @@ export function BookingForm({
   }, [hasChanges]);
 
   function onSubmit(v: BookingInput) {
+    if (submitting || pending) return;
+    setSubmitting(true);
     startTransition(async () => {
-      const input = { ...v, maxPersons: v.minPersons };
-      const res = booking
-        ? await updateBooking(booking.id, input)
-        : await createBooking(input);
-      if (res.ok) {
-        toast.success(booking ? "Booking updated" : "Booking created");
-        router.push(`/bookings/${res.id}`);
-      } else {
-        toast.error(res.error);
+      try {
+        const input = { ...v, maxPersons: v.minPersons };
+        const res = booking
+          ? await updateBooking(booking.id, input)
+          : await createBooking(input);
+        if (res.ok) {
+          toast.success(booking ? "Booking updated" : "Booking created");
+          router.push(`/bookings/${res.id}`);
+        } else {
+          toast.error(res.error);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to save booking. Please try again.");
+      } finally {
+        setSubmitting(false);
       }
     });
+  }
+
+  function onInvalid(formErrors: Record<string, { message?: string } | undefined>) {
+    const firstErr = Object.values(formErrors).find((e) => e?.message)?.message;
+    toast.error(firstErr ? msg(firstErr) : "Please check the highlighted booking fields.");
   }
 
   return (
@@ -173,7 +187,7 @@ export function BookingForm({
           confirmMessage="You have entered booking details that haven't been saved yet. Leaving this page will discard your changes. Are you sure you want to go back?"
         />
       )}
-      <form onSubmit={handleSubmit(onSubmit)} className="max-w-3xl space-y-6">
+      <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="max-w-3xl space-y-6">
       <Card>
         <CardHeader><CardTitle>Trip</CardTitle></CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -237,7 +251,20 @@ export function BookingForm({
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="minPersons">Number of persons</Label>
-            <Input id="minPersons" type="number" min={1} {...register("minPersons", { valueAsNumber: true })} />
+            <Input
+              id="minPersons"
+              type="number"
+              min={1}
+              {...register("minPersons", {
+                valueAsNumber: true,
+                onChange: (e) => {
+                  const val = Number(e.target.value);
+                  if (!Number.isNaN(val) && val >= 1) {
+                    setValue("maxPersons", val);
+                  }
+                },
+              })}
+            />
             <Err m={errors.minPersons?.message} />
           </div>
         </CardContent>
@@ -589,8 +616,8 @@ export function BookingForm({
       </Card>
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
-        <Button className="w-full sm:w-auto" type="submit" disabled={pending}>
-          {pending ? "Saving…" : booking ? "Save changes" : "Create booking"}
+        <Button className="w-full sm:w-auto" type="submit" disabled={pending || submitting}>
+          {pending || submitting ? "Saving…" : booking ? "Save changes" : "Create booking"}
         </Button>
         <Link
           href={booking ? `/bookings/${booking.id}` : "/bookings"}

@@ -25,7 +25,11 @@ const MANAGE: Role[] = ["admin", "manager"];
 class UserError extends Error {}
 function fail(e: unknown): Result {
   if (e instanceof UserError) return { ok: false, error: e.message };
-  throw e;
+  console.error("[bookings action error]", e);
+  return {
+    ok: false,
+    error: e instanceof Error ? e.message : "Unable to save booking. Please try again.",
+  };
 }
 
 async function resolveBookingVendors(vendorIds: string[]): Promise<BookingVendorSummary[]> {
@@ -57,12 +61,12 @@ type Raw = {
 };
 
 export async function createBooking(input: unknown): Promise<Result> {
-  const user = await requireModuleEditor("bookings", MANAGE);
-  const parsed = bookingInputSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const d = parsed.data;
-
   try {
+    const user = await requireModuleEditor("bookings", MANAGE);
+    const parsed = bookingInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+    const d = parsed.data;
+
     const vendorSummaries = await resolveBookingVendors(d.vendorIds);
     const id = await adminDb.runTransaction(async (tx) => {
       const year = todayIST().slice(0, 4);
@@ -85,9 +89,9 @@ export async function createBooking(input: unknown): Promise<Result> {
         contactName: d.contactName,
         searchName: toSearchName(d.title),
         packageId: d.packageId,
-        packageName: pkg.name,
-        destination: pkg.destination,
-        currency: pkg.price.currency,
+        packageName: pkg.name ?? "",
+        destination: pkg.destination ?? "",
+        currency: pkg.price?.currency ?? "INR",
         travelStart: d.travelStart,
         travelEnd: d.travelEnd,
         closeDate: d.closeDate,
