@@ -175,6 +175,77 @@ export async function createPayslip(raw: unknown): Promise<Result> {
   return { ok: true, id: payslipRef.id };
 }
 
+export async function updatePayslip(id: string, raw: unknown): Promise<Result> {
+  const user = await requireModule("payslips", ["admin", "manager"]);
+  const parsed = createPayslipSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid payslip data" };
+  }
+
+  const ref = adminDb.collection(COL.payslips).doc(id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data()?.isDeleted) {
+    return { ok: false, error: "Payslip not found" };
+  }
+
+  const d = parsed.data;
+  const profile = await resolveEmployeeProfile(d.employeeId).catch(() => null);
+  if (!profile) return { ok: false, error: "Employee account not found" };
+
+  // Prevent duplicate payslips for another record with the same employee + month
+  const dupSnap = await adminDb
+    .collection(COL.payslips)
+    .where("employeeId", "==", d.employeeId)
+    .where("salaryMonth", "==", d.salaryMonth)
+    .where("isDeleted", "==", false)
+    .get();
+
+  const hasOtherDuplicate = dupSnap.docs.some((doc) => doc.id !== id);
+  if (hasOtherDuplicate) {
+    return {
+      ok: false,
+      error: `Another payslip for ${profile.name} (${d.salaryMonth}) already exists.`,
+    };
+  }
+
+  const totalEarnings = sumComponents(d.earnings);
+  const totalDeductions = sumComponents(d.deductions);
+  const netSalary = totalEarnings - totalDeductions;
+
+  const batch = adminDb.batch();
+  batch.update(ref, {
+    employeeId: d.employeeId,
+    employeeName: profile.name,
+    employeeEmail: profile.email,
+    designation: d.designation,
+    department: d.department,
+    salaryMonth: d.salaryMonth,
+    payDate: d.payDate,
+    currency: d.currency,
+    earnings: d.earnings,
+    deductions: d.deductions,
+    totalEarnings,
+    totalDeductions,
+    netSalary,
+    status: d.status,
+    notes: d.notes,
+    ...updateMeta(user),
+  });
+  batch.set(
+    adminDb.collection(COL.auditLogs).doc(),
+    auditEntry(user, "payslip.update", "payslip", id, {
+      employeeId: d.employeeId,
+      salaryMonth: d.salaryMonth,
+      netSalary,
+    }),
+  );
+  await batch.commit();
+
+  revalidatePath("/payslips");
+  revalidatePath(`/payslips/${id}/edit`);
+  return { ok: true, id };
+}
+
 export async function updatePayslipStatus(
   id: string,
   status: PayslipStatus,

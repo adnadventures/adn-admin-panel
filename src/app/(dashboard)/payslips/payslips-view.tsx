@@ -1,10 +1,13 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Download,
+  Eye,
   FileSpreadsheet,
+  Pencil,
   Plus,
   Search,
   Settings2,
@@ -19,9 +22,10 @@ import {
   saveEmployeeSalaryConfig,
   updatePayslipStatus,
 } from "@/actions/payslips";
+import { PayslipPreviewSheet } from "@/components/payslips/payslip-preview-sheet";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
@@ -91,6 +95,7 @@ export function PayslipsView({
   const [employeeFilter, setEmployeeFilter] = useState("all");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Payslip | null>(null);
+  const [viewing, setViewing] = useState<Payslip | null>(null);
   const [pending, startTransition] = useTransition();
 
   // Generate Payslip Dialog state
@@ -324,9 +329,6 @@ export function PayslipsView({
               <Button type="button" variant="outline" onClick={openConfigDialog} disabled={employees.length === 0}>
                 <Settings2 className="mr-2 size-4" /> Salary Setup
               </Button>
-              <Button type="button" onClick={openGenerateDialog} disabled={employees.length === 0}>
-                <Plus className="mr-2 size-4" /> Generate Payslip
-              </Button>
             </div>
           )}
         </CardHeader>
@@ -371,16 +373,16 @@ export function PayslipsView({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left text-sm">
+              <table className="w-full min-w-[820px] text-left text-sm">
                 <thead>
                   <tr className="border-b text-muted-foreground">
                     <th className="py-2 pr-3 font-medium">Payslip</th>
-                    <th className="py-2 pr-3 font-medium">Employee</th>
+                    <th className="py-2 pr-3 font-medium">Employee Name</th>
+                    <th className="py-2 pr-3 font-medium">Employee ID</th>
                     <th className="py-2 pr-3 font-medium">Month</th>
-                    <th className="py-2 pr-3 font-medium">Pay date</th>
-                    <th className="py-2 pr-3 text-right font-medium">Earnings</th>
-                    <th className="py-2 pr-3 text-right font-medium">Deductions</th>
-                    <th className="py-2 pr-3 text-right font-medium">Net salary</th>
+                    <th className="py-2 pr-3 font-medium">Year</th>
+                    <th className="py-2 pr-3 font-medium">Generated Date</th>
+                    <th className="py-2 pr-3 text-right font-medium">Net Salary</th>
                     <th className="py-2 pr-3 font-medium">Status</th>
                     <th className="py-2 text-right font-medium">Actions</th>
                   </tr>
@@ -388,8 +390,15 @@ export function PayslipsView({
                 <tbody>
                   {filteredPayslips.map((p) => {
                     const badge = STATUS_BADGE[p.status];
+                    const [yearPart = "—", monthPart = ""] = p.salaryMonth.split("-");
+                    const monthNum = Number(monthPart);
+                    const monthName = monthNum
+                      ? new Intl.DateTimeFormat("en", { month: "short" }).format(
+                          new Date(Date.UTC(Number(yearPart) || 2026, monthNum - 1, 1)),
+                        )
+                      : p.salaryMonth;
                     return (
-                      <tr key={p.id} className="border-b last:border-0">
+                      <tr key={p.id} className="border-b last:border-0 hover:bg-muted/40">
                         <td className="py-3 pr-3 font-medium">{p.payslipNo}</td>
                         <td className="py-3 pr-3">
                           <span className="block font-medium">{p.employeeName}</span>
@@ -397,10 +406,12 @@ export function PayslipsView({
                             <span className="text-xs text-muted-foreground">{p.designation}</span>
                           )}
                         </td>
-                        <td className="py-3 pr-3">{p.salaryMonth}</td>
-                        <td className="py-3 pr-3">{formatDate(p.payDate)}</td>
-                        <td className="py-3 pr-3 text-right">{formatMoney(p.totalEarnings, p.currency)}</td>
-                        <td className="py-3 pr-3 text-right">{formatMoney(p.totalDeductions, p.currency)}</td>
+                        <td className="py-3 pr-3 font-mono text-xs text-muted-foreground">
+                          {p.employeeId}
+                        </td>
+                        <td className="py-3 pr-3">{monthName}</td>
+                        <td className="py-3 pr-3">{yearPart}</td>
+                        <td className="py-3 pr-3">{formatDate(p.createdAt || p.payDate)}</td>
                         <td className="py-3 pr-3 text-right font-semibold">
                           {formatMoney(p.netSalary, p.currency)}
                         </td>
@@ -422,6 +433,24 @@ export function PayslipsView({
                         </td>
                         <td className="py-3 text-right">
                           <div className="inline-flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setViewing(p)}
+                            >
+                              <Eye className="mr-1 size-3.5" />
+                              View
+                            </Button>
+                            {isManager && (
+                              <Link
+                                href={`/payslips/${p.id}/edit`}
+                                className={buttonVariants({ size: "sm", variant: "outline" })}
+                              >
+                                <Pencil className="mr-1 size-3.5" />
+                                Edit
+                              </Link>
+                            )}
                             <Button
                               type="button"
                               size="sm"
@@ -727,6 +756,47 @@ export function PayslipsView({
           </DialogContent>
         </Dialog>
       )}
+
+      {/* View Payslip Dialog */}
+      <Dialog
+        open={Boolean(viewing)}
+        onOpenChange={(open) => {
+          if (!open) setViewing(null);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {viewing ? `${viewing.payslipNo} · ${viewing.employeeName}` : "Payslip Preview"}
+            </DialogTitle>
+            <DialogDescription>
+              Preview of the generated payslip statement.
+            </DialogDescription>
+          </DialogHeader>
+          {viewing && (
+            <div className="flex justify-center overflow-x-auto rounded-lg bg-slate-100 p-4">
+              <div className="origin-top" style={{ zoom: 0.72 }}>
+                <PayslipPreviewSheet payslip={viewing} />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setViewing(null)}>
+              Close
+            </Button>
+            {viewing && (
+              <Button
+                type="button"
+                disabled={downloadingId === viewing.id}
+                onClick={() => handleDownload(viewing)}
+              >
+                <Download className="mr-1.5 size-4" />
+                {downloadingId === viewing.id ? "Downloading…" : "Download PDF"}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(deleting)}

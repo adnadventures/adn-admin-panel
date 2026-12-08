@@ -1722,14 +1722,47 @@
   padding: 14px 18px;
 }
 
+.brochure-page.page-9 .page-header {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+.brochure-page.page-9 .section-head {
+  flex-shrink: 0;
+  margin-top: 4px;
+  margin-bottom: 14px;
+}
+
 .brochure-page.page-9 .terms-card {
-  gap: 10px;
-  padding: 16px 20px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 24px 26px;
+  margin-bottom: 18px;
 }
 
 .brochure-page.page-9 .charges-table th,
 .brochure-page.page-9 .charges-table td {
-  padding: 8px 14px;
+  padding: 11px 16px;
+  font-size: 13px;
+}
+
+.brochure-page.page-9 .terms-bullets {
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.brochure-page.page-9 .cancel-grid {
+  margin-top: 12px;
+  gap: 14px 20px;
+}
+
+.brochure-page.page-9 .cancel-item {
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .brochure-page.page-2 .section-head {
@@ -1772,4 +1805,326 @@
   font-size: 13.5px;
   line-height: 1.55;
   margin: 0;
+}
+
+/* =========================================
+   FINAL PAGE: ABOUT US & CONTACT (.page-about)
+========================================= */
+.brochure-page.page-about {
+  background: linear-gradient(155deg, #FFFBEB 0%, #FFF7ED 48%, #F8FAFF 100%);
+  color: var(--ink);
+}
+
+.brochure-page.page-about .page-header {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+.brochure-page .about-hero {
+  flex-shrink: 0;
+  margin-bottom: 16px;
+}
+
+.brochure-page .about-headline {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.12;
+  color: var(--ink);
+  margin: 0 0 8px;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.brochure-page .about-desc {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #334155;
+  margin: 0 0 10px;
+  max-width: 640px;
+}
+
+.brochure-page .about-tagline-pill {
+  display: inline-block;
+  background: rgba(212, 175, 55, 0.18);
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  color: #92400E;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 5px 14px;
+  border-radius: 999px;
+}
+
+.brochure-page .about-main-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 20px;
+  align-items: stretch;
+  margin-bottom: 18px;
+}
+
+.brochure-page .about-main-grid--no-photos {
+  grid-template-columns: 1fr;
+}
+
+.brochure-page .about-left-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.brochure-page .about-highlights-grid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  align-content: stretch;
+}
+
+.brochure-page .about-hl-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: 20px;
+  padding: 18px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
+}
+
+.brochure-page .about-hl-num {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  color: #D4AF37;
+  line-height: 1;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.brochure-page .about-hl-card h4 {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 0 0 5px;
+  line-height: 1.25;
+}
+
+.brochure-page .about-hl-card p {
+  font-size: 12.2px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 0;
+}
+
+.brochure-page .about-stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+}
+
+.brochure-page .about-stat-card {
+  background: linear-gradient(135deg, #1B1464 0%, #312E81 100%);
+  color: #FFFFFF;
+  border-radius: 16px;
+  padding: 12px 14px;
+  text-align: center;
+  border: 1px solid rgba(212, 175, 55, 0.5);
+  box-shadow: 0 10px 22px rgba(27, 20, 100, 0.16);
+}
+
+.brochure-page .about-stat-val {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  color: #FDE68A;
+  line-height: 1.1;
+}
+
+.brochure-page .about-stat-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.92;
+  margin-top: 3px;
+}
+
+.brochure-page .about-contact-card {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  border-radius: 22px;
+  padding: 18px 20px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.05);
+}
+
+.brochure-page .about-contact-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #B8860B;
+  margin-bottom: 12px;
+}
+
+.brochure-page .about-contact-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 16px;
+}
+
+.brochure-page .about-contact-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brochure-page .about-contact-item--full {
+  grid-column: 1 / -1;
+}
+
+.brochure-page .about-contact-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(212, 175, 55, 0.16);
+  color: #B8860B;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brochure-page .about-contact-icon .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.brochure-page .about-contact-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brochure-page .about-contact-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.brochure-page .about-contact-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.brochure-page .about-photo-collage {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  align-content: center;
+}
+
+.brochure-page .about-photo-collage--count-1 {
+  grid-template-columns: 1fr;
+}
+
+.brochure-page .about-collage-frame {
+  overflow: hidden;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.12);
+  background: #E2E8F0;
+  aspect-ratio: 1 / 1;
+}
+
+.brochure-page .about-collage-frame--circle {
+  border-radius: 999px;
+  border-color: rgba(212, 175, 55, 0.65);
+}
+
+.brochure-page .about-collage-frame--rounded {
+  border-radius: 24px;
+}
+
+.brochure-page .about-collage-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.brochure-page .about-closing-banner {
+  flex-shrink: 0;
+  margin-top: auto;
+  margin-bottom: 12px;
+  border-radius: 22px;
+  padding: 16px 20px;
+  background: linear-gradient(125deg, #1B1464 0%, #312E81 55%, #1E293B 100%);
+  color: #FFFFFF;
+  border: 1.5px solid rgba(212, 175, 55, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: 0 14px 30px rgba(27, 20, 100, 0.2);
+}
+
+.brochure-page .about-closing-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.brochure-page .about-closing-brand img {
+  height: 44px;
+  width: auto;
+  max-width: 96px;
+  object-fit: contain;
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 5px 8px;
+  flex-shrink: 0;
+}
+
+.brochure-page .about-closing-name {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #FDE68A;
+}
+
+.brochure-page .about-closing-headline {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.brochure-page .about-closing-sub {
+  font-size: 11.5px;
+  opacity: 0.88;
+  margin-top: 2px;
+}
+
+.brochure-page .about-closing-cta {
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #D4AF37, #F59E0B);
+  color: #1B1464;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 10px 16px;
+  border-radius: 999px;
+  text-align: center;
+  max-width: 210px;
 }

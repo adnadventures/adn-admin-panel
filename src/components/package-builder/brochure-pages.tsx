@@ -2,6 +2,7 @@
 
 import React from 'react';
 import {
+  defaultAboutContactData,
   defaultAirplaneDetails,
   defaultBusDetails,
   defaultTrainDetails,
@@ -335,7 +336,6 @@ export function DayPage({
             <div className="itin-card">
               <div className="day-badge-row">
                 <span className={`big-day-num ${isTeal ? 'big-day-num--teal' : ''}`}>{numStr}</span>
-                <span className="day-label">Day {day.dayNumber}</span>
               </div>
               <h3 className="itin-title">{day.title}</h3>
               <div className="itin-card-subheading" style={{ color: isTeal ? '#0D9488' : '#BE185D' }}>
@@ -647,7 +647,7 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
           <h2 className="section-title">{d.termsHeading?.trim() || 'Terms & Policies'}</h2>
         </div>
 
-        <div className="terms-card" style={{ gap: 12, padding: '16px 20px' }}>
+        <div className="terms-card">
           <div>
             <div
               style={{
@@ -723,9 +723,9 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
               >
                 Cancellation Policies
               </h3>
-              <div className="cancel-grid" style={{ marginTop: 8, gap: '10px 16px' }}>
+              <div className="cancel-grid">
                 {d.cancellation.map((x, idx) => (
-                  <div key={x.id} className="cancel-item" style={{ fontSize: 11.8, lineHeight: 1.38 }}>
+                  <div key={x.id} className="cancel-item">
                     <span className="cancel-num">{idx + 1}</span>
                     <span>{x.text}</span>
                   </div>
@@ -1296,6 +1296,222 @@ export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
   );
 }
 
+/* ============ ABOUT US & CONTACT (FINAL PAGE) ============ */
+export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
+  const a = d.about ?? defaultAboutContactData();
+  const validHighlights = (a.highlights || []).filter(
+    (h) => h.title.trim().length > 0 || h.desc.trim().length > 0,
+  );
+  const validStats = (a.stats || []).filter(
+    (s) => s.value.trim().length > 0 || s.label.trim().length > 0,
+  );
+  const validPhotos = (a.photos || []).filter((p) => Boolean(p.img));
+
+  const contactItems = [
+    a.showPhone && a.phone.trim()
+      ? { key: 'phone', label: 'Phone', value: a.phone.trim(), icon: 'phone' as const }
+      : null,
+    a.showWhatsapp && a.whatsapp.trim()
+      ? { key: 'whatsapp', label: 'WhatsApp', value: a.whatsapp.trim(), icon: 'whatsapp' as const }
+      : null,
+    a.showInstagram && a.instagram.trim()
+      ? { key: 'instagram', label: 'Instagram', value: a.instagram.trim(), icon: 'instagram' as const }
+      : null,
+    a.showWebsite && a.website.trim()
+      ? { key: 'website', label: 'Website', value: a.website.trim(), icon: 'globe' as const }
+      : null,
+    a.showEmail && a.email.trim()
+      ? { key: 'email', label: 'Email', value: a.email.trim(), icon: 'mail' as const }
+      : null,
+    a.showAddress && a.address.trim()
+      ? { key: 'address', label: 'Address', value: a.address.trim(), icon: 'pin' as const }
+      : null,
+  ].filter(Boolean) as {
+    key: string;
+    label: string;
+    value: string;
+    icon: 'phone' | 'whatsapp' | 'instagram' | 'globe' | 'mail' | 'pin';
+  }[];
+
+  const renderContactIcon = (icon: 'phone' | 'whatsapp' | 'instagram' | 'globe' | 'mail' | 'pin') => {
+    switch (icon) {
+      case 'phone':
+        return (
+          <svg className="icon" viewBox="0 0 24 24">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+          </svg>
+        );
+      case 'whatsapp':
+        return (
+          <svg className="icon" viewBox="0 0 24 24">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+          </svg>
+        );
+      case 'instagram':
+        return (
+          <svg className="icon" viewBox="0 0 24 24">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+          </svg>
+        );
+      case 'globe':
+        return (
+          <svg className="icon" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+          </svg>
+        );
+      case 'mail':
+        return (
+          <svg className="icon" viewBox="0 0 24 24">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+          </svg>
+        );
+      case 'pin':
+        return (
+          <svg className="icon" viewBox="0 0 24 24">
+            <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
+            <circle cx="12" cy="11" r="2.2" />
+          </svg>
+        );
+    }
+  };
+
+  return (
+    <section className="brochure-page page page-about">
+      <div
+        className="blob"
+        style={{ width: 320, height: 320, background: 'rgba(212,175,55,0.16)', top: -60, right: -60 }}
+      />
+      <div
+        className="blob"
+        style={{ width: 300, height: 300, background: 'rgba(249,115,22,0.14)', bottom: 60, left: -80 }}
+      />
+      <div className="grain-overlay" />
+
+      <PageWatermark logo={d.cover.logo} />
+      <div className="page-inner">
+        <PageHeader logo={d.cover.logo} tag={a.pageTag?.trim() || 'About Us & Contact'} />
+
+        {/* Top Section – About Our Company */}
+        <div className="about-hero">
+          {a.secondaryHeadline?.trim() && (
+            <div className="section-kicker">{a.secondaryHeadline.trim()}</div>
+          )}
+          {a.headline?.trim() && (
+            <h2 className="about-headline">{a.headline.trim()}</h2>
+          )}
+          {a.description?.trim() && (
+            <p className="about-desc">{a.description.trim()}</p>
+          )}
+          {a.tagline?.trim() && (
+            <div className="about-tagline-pill">{a.tagline.trim()}</div>
+          )}
+        </div>
+
+        {/* Middle Section: Highlights + Stats + Contact (Left) & Photo Collage (Right if photos exist) */}
+        <div className={`about-main-grid ${validPhotos.length === 0 ? 'about-main-grid--no-photos' : ''}`}>
+          <div className="about-left-col">
+            {validHighlights.length > 0 && (
+              <div className="about-highlights-grid">
+                {validHighlights.slice(0, 4).map((h, idx) => (
+                  <div key={h.id} className="about-hl-card">
+                    <div className="about-hl-num">0{idx + 1}</div>
+                    <div>
+                      {h.title.trim() && <h4>{h.title.trim()}</h4>}
+                      {h.desc.trim() && <p>{h.desc.trim()}</p>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {validStats.length > 0 && (
+              <div className="about-stats-row">
+                {validStats.map((s) => (
+                  <div key={s.id} className="about-stat-card">
+                    {s.value.trim() && <div className="about-stat-val">{s.value.trim()}</div>}
+                    {s.label.trim() && <div className="about-stat-lbl">{s.label.trim()}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {contactItems.length > 0 && (
+              <div className="about-contact-card">
+                <div className="about-contact-title">Get In Touch</div>
+                <div className="about-contact-list">
+                  {contactItems.map((item) => (
+                    <div
+                      key={item.key}
+                      className={`about-contact-item ${item.key === 'address' ? 'about-contact-item--full' : ''}`}
+                    >
+                      <span className="about-contact-icon">{renderContactIcon(item.icon)}</span>
+                      <div className="about-contact-text">
+                        <span className="about-contact-lbl">{item.label}</span>
+                        <span className="about-contact-val">{item.value}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {validPhotos.length > 0 && (
+            <div
+              className={`about-photo-collage about-photo-collage--count-${Math.min(validPhotos.length, 6)}`}
+            >
+              {validPhotos.slice(0, 6).map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={`about-collage-frame about-collage-frame--${idx % 2 === 0 ? 'circle' : 'rounded'}`}
+                >
+                  <img
+                    src={p.img!}
+                    alt={p.name || `Travel highlight ${idx + 1}`}
+                    crossOrigin="anonymous"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Closing Brand Section */}
+        <div className="about-closing-banner">
+          <div className="about-closing-brand">
+            <img
+              src={d.cover.logo || '/adn-logo-light.png'}
+              alt={a.brandName || 'ADN Adventures'}
+              crossOrigin="anonymous"
+            />
+            <div>
+              {a.brandName?.trim() && (
+                <div className="about-closing-name">{a.brandName.trim()}</div>
+              )}
+              {a.closingHeadline?.trim() && (
+                <div className="about-closing-headline">{a.closingHeadline.trim()}</div>
+              )}
+              {a.closingTagline?.trim() && (
+                <div className="about-closing-sub">{a.closingTagline.trim()}</div>
+              )}
+            </div>
+          </div>
+          {a.closingCta?.trim() && (
+            <div className="about-closing-cta">{a.closingCta.trim()}</div>
+          )}
+        </div>
+
+        <PageFooter d={d} pageNum={pageNum} />
+      </div>
+    </section>
+  );
+}
+
 export type PageSpec = {
   page: string;
   dayIndex?: number;
@@ -1339,6 +1555,8 @@ export function BrochurePage({
       return <TermsPage d={data} pageNum={pageNum ?? 7 + data.days.length} />;
     case 'payment':
       return <PaymentPage d={data} pageNum={pageNum ?? 8 + data.days.length} />;
+    case 'about':
+      return <AboutPage d={data} pageNum={pageNum ?? 9 + data.days.length} />;
     default:
       return null;
   }
@@ -1358,5 +1576,6 @@ export function buildPageList(data: BrochureData): PageSpec[] {
   if (isPageVisible(data, 'gallery')) list.push({ page: 'gallery' });
   if (isPageVisible(data, 'terms')) list.push({ page: 'terms' });
   if (isPageVisible(data, 'payment')) list.push({ page: 'payment' });
+  if (isPageVisible(data, 'about')) list.push({ page: 'about' });
   return list;
 }

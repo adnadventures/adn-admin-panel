@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import { toast } from 'sonner';
 import {
+  ArrowLeft,
   Download,
   RotateCcw,
   Plus,
@@ -20,6 +24,7 @@ import {
   Layers,
 } from 'lucide-react';
 import {
+  defaultAboutContactData,
   defaultAirplaneDetails,
   defaultBusDetails,
   defaultData,
@@ -32,12 +37,18 @@ import {
   MAX_READABLE_PRICE_ROWS,
   PAGE_WIDTH,
   PAGE_HEIGHT,
+  type AboutContactData,
   type BrochureData,
   type PageKey,
   type TrainDetails,
   type TrainLegDetails,
   type TransportType,
 } from '@/lib/package-builder/brochure-defaults';
+import {
+  createSavedPackage,
+  getSavedPackageById,
+  updateSavedPackage,
+} from '@/lib/package-builder/package-storage';
 import { BrochurePage, buildPageList } from '@/components/package-builder/brochure-pages';
 import './brochure.css';
 import {
@@ -47,8 +58,6 @@ import {
   ImageUpload,
   ListEditor,
 } from '@/components/package-builder/editors';
-
-const STORAGE_KEY = 'adn_brochure_v1';
 
 const migrateSavedData = (saved: unknown): BrochureData => {
   const fresh = defaultData();
@@ -129,6 +138,15 @@ const migrateSavedData = (saved: unknown): BrochureData => {
     paymentCharges: Array.isArray(next.paymentCharges) && next.paymentCharges.length ? next.paymentCharges : fresh.paymentCharges,
     cancellation: Array.isArray(next.cancellation) && next.cancellation.length ? next.cancellation : fresh.cancellation,
     payment: { ...fresh.payment, ...(next.payment || {}) },
+    about: {
+      ...defaultAboutContactData(),
+      ...(next.about || {}),
+      highlights: Array.isArray(next.about?.highlights)
+        ? next.about.highlights
+        : defaultAboutContactData().highlights,
+      stats: Array.isArray(next.about?.stats) ? next.about.stats : [],
+      photos: Array.isArray(next.about?.photos) ? next.about.photos : [],
+    },
     pageVisibility: {
       ...defaultPageVisibility(),
       ...(next.pageVisibility || {}),
@@ -136,12 +154,21 @@ const migrateSavedData = (saved: unknown): BrochureData => {
   };
 };
 
-export function PackageBuilderView() {
+export function PackageBuilderView({
+  mode = 'create',
+  packageId,
+}: {
+  mode?: 'create' | 'edit';
+  packageId?: string;
+} = {}) {
+  const router = useRouter();
   const [data, setData] = useState<BrochureData>(defaultData);
   const [active, setActive] = useState<PageKey>('cover');
   const [activeDay, setActiveDay] = useState<number>(0);
   const [generating, setGenerating] = useState<boolean>(false);
-  const [draftSaved, setDraftSaved] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [loadingRecord, setLoadingRecord] = useState<boolean>(mode === 'edit');
+  const [notFoundError, setNotFoundError] = useState<string | null>(null);
   const [pagesMenuOpen, setPagesMenuOpen] = useState<boolean>(false);
   const [scale, setScale] = useState<number>(0.5);
   const previewWrap = useRef<HTMLDivElement | null>(null);
@@ -166,27 +193,30 @@ export function PackageBuilderView() {
     };
   }, [pagesMenuOpen]);
 
-  // Safe client-side hydration from localStorage
+  // Load saved package when in Edit Mode; start fresh in Create Mode
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        setData(migrateSavedData(JSON.parse(raw)));
-      }
-    } catch {
-      // ignore storage access errors
+    if (mode !== 'edit') {
+      setData(defaultData());
+      setLoadingRecord(false);
+      setNotFoundError(null);
+      return;
     }
-  }, []);
 
-  // Sync to localStorage
-  useEffect(() => {
+    setLoadingRecord(true);
+    setNotFoundError(null);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // ignore
+      const record = packageId ? getSavedPackageById(packageId) : null;
+      if (!record) {
+        setNotFoundError('Saved package not found. It may have been deleted.');
+      } else {
+        setData(migrateSavedData(record.data));
+      }
+    } catch (err) {
+      setNotFoundError(err instanceof Error ? err.message : 'Failed to load saved package.');
+    } finally {
+      setLoadingRecord(false);
     }
-    setDraftSaved(false);
-  }, [data]);
+  }, [mode, packageId]);
 
   // Responsive preview scaling
   useEffect(() => {
@@ -234,24 +264,32 @@ export function PackageBuilderView() {
   };
 
   const reset = () => {
-    if (!window.confirm('Clear all fields and start a new package?')) return;
+    if (!window.confirm('Clear all fields and reset to default template?')) return;
     const fresh = defaultData();
     setData(fresh);
     setActive('cover');
     setActiveDay(0);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-    } catch {
-      // ignore
-    }
   };
 
-  const saveDraft = () => {
+  const handleSavePackage = () => {
+    if (saving) return;
+    setSaving(true);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      setDraftSaved(true);
-    } catch {
-      window.alert('Draft could not be saved. Browser storage may be full or unavailable.');
+      if (mode === 'edit' && packageId) {
+        updateSavedPackage(packageId, data);
+        toast.success('Package updated');
+      } else {
+        createSavedPackage(data);
+        toast.success('Package created');
+      }
+      router.push('/package-builder');
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Could not save package. Browser storage may be full or unavailable.',
+      );
+      setSaving(false);
     }
   };
 
@@ -260,6 +298,12 @@ export function PackageBuilderView() {
     if (isPageVisible(data, 'price') && data.priceRows.length > MAX_READABLE_PRICE_ROWS) {
       window.alert(
         `Price Chart has ${data.priceRows.length} rows, which exceeds the readable single-page A4 limit (${MAX_READABLE_PRICE_ROWS} rows). Please reduce to ${MAX_READABLE_PRICE_ROWS} rows or fewer before exporting PDF.`,
+      );
+      return;
+    }
+    if (isPageVisible(data, 'about') && (data.about?.photos?.length ?? 0) > 6) {
+      window.alert(
+        `About Us & Contact has ${data.about?.photos.length} images. Maximum 6 images allowed. Please remove extra images before exporting PDF.`,
       );
       return;
     }
@@ -369,11 +413,41 @@ export function PackageBuilderView() {
     });
   };
 
+  if (loadingRecord) {
+    return (
+      <div className="flex h-[60vh] items-center justify-center rounded-xl border border-slate-200 bg-white text-sm text-slate-500">
+        <Loader2 className="mr-2 size-4 animate-spin" /> Loading package…
+      </div>
+    );
+  }
+
+  if (notFoundError) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
+        <h2 className="text-lg font-semibold text-slate-800">Package not found</h2>
+        <p className="mt-1 text-sm text-slate-500">{notFoundError}</p>
+        <Link
+          href="/package-builder"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft size={15} /> Back to Package Builder
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-[calc(100vh-5rem)] min-h-[720px] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm">
       {/* Top bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
         <div className="flex items-center gap-3">
+          <Link
+            href="/package-builder"
+            className="flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            <ArrowLeft size={14} />
+            <span>Back</span>
+          </Link>
           <div
             className="flex h-9 w-9 items-center justify-center rounded-md"
             style={{ background: GOLD }}
@@ -387,7 +461,9 @@ export function PackageBuilderView() {
             >
               ADN Adventures
             </h1>
-            <p className="text-xs text-slate-500">Tour Package PDF Generator</p>
+            <p className="text-xs text-slate-500">
+              {mode === 'edit' ? 'Edit Saved Package' : 'Create New Package'}
+            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -441,20 +517,29 @@ export function PackageBuilderView() {
             )}
           </div>
 
+          {mode === 'create' && (
+            <button
+              type="button"
+              onClick={reset}
+              className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              <RotateCcw size={15} /> Start New
+            </button>
+          )}
           <button
             type="button"
-            onClick={saveDraft}
-            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+            onClick={handleSavePackage}
+            disabled={saving}
+            className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-60"
           >
-            {draftSaved ? <Check size={15} /> : <Save size={15} />}
-            {draftSaved ? 'Draft Saved' : 'Save as Draft'}
-          </button>
-          <button
-            type="button"
-            onClick={reset}
-            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
-          >
-            <RotateCcw size={15} /> Start New
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+            {saving
+              ? mode === 'edit'
+                ? 'Updating…'
+                : 'Saving…'
+              : mode === 'edit'
+                ? 'Update Package'
+                : 'Save Package'}
           </button>
           <button
             type="button"
@@ -1348,7 +1433,463 @@ function Editor({
     );
   }
 
+  if (active === 'about') {
+    return (
+      <AboutEditor
+        about={data.about ?? defaultAboutContactData()}
+        set={set}
+      />
+    );
+  }
+
   return null;
+}
+
+function AboutEditor({
+  about,
+  set,
+}: {
+  about: AboutContactData;
+  set: (fn: (draft: BrochureData) => void) => void;
+}) {
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const MAX_ABOUT_PHOTOS = 6;
+
+  const updateAbout = (fn: (a: AboutContactData) => void) => {
+    set((d) => {
+      if (!d.about) d.about = defaultAboutContactData();
+      fn(d.about);
+    });
+  };
+
+  const handleAddPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setPhotoError(null);
+
+    const remaining = MAX_ABOUT_PHOTOS - about.photos.length;
+    if (remaining <= 0 || files.length > remaining) {
+      setPhotoError('Maximum 6 images allowed.');
+      toast.error('Maximum 6 images allowed.');
+      if (photoInputRef.current) photoInputRef.current.value = '';
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const readAsDataUrl = (file: File) =>
+        new Promise<{ img: string; name: string }>((resolve, reject) => {
+          if (!file.type.startsWith('image/')) {
+            reject(new Error(`"${file.name}" is not a supported image file.`));
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              resolve({ img: reader.result, name: file.name });
+            } else {
+              reject(new Error(`Failed to read "${file.name}".`));
+            }
+          };
+          reader.onerror = () => reject(new Error(`Failed to read "${file.name}".`));
+          reader.readAsDataURL(file);
+        });
+      const added = await Promise.all(files.map(readAsDataUrl));
+      updateAbout((a) => {
+        if (a.photos.length + added.length > MAX_ABOUT_PHOTOS) return;
+        added.forEach((item) => {
+          a.photos.push({ id: uid(), img: item.img, name: item.name });
+        });
+      });
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Failed to upload image.');
+    } finally {
+      setUploading(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+  };
+
+  const replacePhoto = (idx: number, file: File) => {
+    if (!file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        updateAbout((a) => {
+          if (a.photos[idx]) {
+            a.photos[idx].img = reader.result as string;
+            a.photos[idx].name = file.name;
+          }
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const contactRows: {
+    key: 'phone' | 'whatsapp' | 'instagram' | 'website' | 'email' | 'address';
+    showKey: 'showPhone' | 'showWhatsapp' | 'showInstagram' | 'showWebsite' | 'showEmail' | 'showAddress';
+    label: string;
+    placeholder: string;
+  }[] = [
+    { key: 'phone', showKey: 'showPhone', label: 'Contact Phone Number', placeholder: '+91 98765 43210' },
+    { key: 'whatsapp', showKey: 'showWhatsapp', label: 'WhatsApp Number', placeholder: '+91 98765 43210' },
+    { key: 'instagram', showKey: 'showInstagram', label: 'Instagram Username / Link', placeholder: '@adnadventures' },
+    { key: 'website', showKey: 'showWebsite', label: 'Website', placeholder: 'www.adnadventures.com' },
+    { key: 'email', showKey: 'showEmail', label: 'Email Address', placeholder: 'hello@adnadventures.com' },
+    { key: 'address', showKey: 'showAddress', label: 'Company Address', placeholder: 'Street, City, State, PIN' },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <SectionTitle>About Us &amp; Contact</SectionTitle>
+
+      {/* Top Section */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+        <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+          About Company
+        </div>
+        <Field label="Page Header Tag">
+          <TextInput
+            value={about.pageTag ?? 'About Us & Contact'}
+            placeholder="About Us & Contact"
+            onChange={(e) => updateAbout((a) => { a.pageTag = e.target.value; })}
+          />
+        </Field>
+        <Field label="Secondary Headline (Optional)">
+          <TextInput
+            value={about.secondaryHeadline ?? ''}
+            placeholder="Crafted Journeys With Care"
+            onChange={(e) => updateAbout((a) => { a.secondaryHeadline = e.target.value; })}
+          />
+        </Field>
+        <Field label="Main Headline">
+          <TextInput
+            value={about.headline}
+            placeholder="Going the Extra Mile So You Don't Have To..."
+            onChange={(e) => updateAbout((a) => { a.headline = e.target.value; })}
+          />
+        </Field>
+        <Field label="Company Introduction / Description">
+          <TextArea
+            rows={3}
+            value={about.description}
+            placeholder="Describe your travel company and services..."
+            onChange={(e) => updateAbout((a) => { a.description = e.target.value; })}
+          />
+        </Field>
+        <Field label="Supporting Tagline">
+          <TextInput
+            value={about.tagline}
+            placeholder="Your Journey Our Responsibilities…"
+            onChange={(e) => updateAbout((a) => { a.tagline = e.target.value; })}
+          />
+        </Field>
+      </div>
+
+      {/* Trust & Company Highlights */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            Trust &amp; Company Highlights
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              updateAbout((a) => {
+                a.highlights.push({ id: uid(), title: '', desc: '' });
+              })
+            }
+            className="flex items-center gap-1 text-xs font-semibold text-[#7A2E3A] hover:underline"
+          >
+            <Plus size={13} /> Add Highlight
+          </button>
+        </div>
+        {about.highlights.length === 0 ? (
+          <p className="text-xs text-slate-400">No highlights added.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {about.highlights.map((h, idx) => (
+              <div key={h.id} className="rounded-md border border-slate-200 bg-white p-2.5">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-500">Highlight {idx + 1}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateAbout((a) => {
+                        a.highlights = a.highlights.filter((item) => item.id !== h.id);
+                      })
+                    }
+                    className="text-slate-400 hover:text-red-500"
+                    title="Delete highlight"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                <TextInput
+                  value={h.title}
+                  placeholder="Highlight title"
+                  onChange={(e) =>
+                    updateAbout((a) => {
+                      a.highlights[idx].title = e.target.value;
+                    })
+                  }
+                />
+                <div className="mt-1.5">
+                  <TextArea
+                    rows={2}
+                    value={h.desc}
+                    placeholder="Short description"
+                    onChange={(e) =>
+                      updateAbout((a) => {
+                        a.highlights[idx].desc = e.target.value;
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Optional Statistics */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            Statistics (Optional)
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              updateAbout((a) => {
+                a.stats.push({ id: uid(), value: '', label: '' });
+              })
+            }
+            className="flex items-center gap-1 text-xs font-semibold text-[#7A2E3A] hover:underline"
+          >
+            <Plus size={13} /> Add Statistic
+          </button>
+        </div>
+        {about.stats.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            No statistics added. Section is hidden until you add values.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {about.stats.map((s, idx) => (
+              <div key={s.id} className="grid grid-cols-[100px_1fr_auto] items-center gap-2">
+                <TextInput
+                  value={s.value}
+                  placeholder="e.g. 500+"
+                  onChange={(e) =>
+                    updateAbout((a) => {
+                      a.stats[idx].value = e.target.value;
+                    })
+                  }
+                />
+                <TextInput
+                  value={s.label}
+                  placeholder="e.g. Happy Travellers"
+                  onChange={(e) =>
+                    updateAbout((a) => {
+                      a.stats[idx].label = e.target.value;
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateAbout((a) => {
+                      a.stats = a.stats.filter((item) => item.id !== s.id);
+                    })
+                  }
+                  className="text-slate-400 hover:text-red-500"
+                  title="Delete statistic"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Contact Details */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+        <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+          Contact Details
+        </div>
+        <div className="space-y-2.5">
+          {contactRows.map((row) => (
+            <div key={row.key} className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-600">{row.label}</span>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <input
+                    type="checkbox"
+                    checked={about[row.showKey]}
+                    onChange={(e) =>
+                      updateAbout((a) => {
+                        a[row.showKey] = e.target.checked;
+                      })
+                    }
+                    className="h-3.5 w-3.5 rounded border-slate-300"
+                  />
+                  Show
+                </label>
+              </div>
+              {row.key === 'address' ? (
+                <TextArea
+                  rows={2}
+                  value={about[row.key]}
+                  placeholder={row.placeholder}
+                  onChange={(e) =>
+                    updateAbout((a) => {
+                      a[row.key] = e.target.value;
+                    })
+                  }
+                />
+              ) : (
+                <TextInput
+                  value={about[row.key]}
+                  placeholder={row.placeholder}
+                  onChange={(e) =>
+                    updateAbout((a) => {
+                      a[row.key] = e.target.value;
+                    })
+                  }
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Travel Photo Gallery */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            Travel Photo Gallery ({about.photos.length} / {MAX_ABOUT_PHOTOS})
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (about.photos.length >= MAX_ABOUT_PHOTOS) {
+                setPhotoError('Maximum 6 images allowed.');
+                toast.error('Maximum 6 images allowed.');
+                return;
+              }
+              photoInputRef.current?.click();
+            }}
+            disabled={uploading || about.photos.length >= MAX_ABOUT_PHOTOS}
+            className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            style={{ background: GOLD }}
+          >
+            <Plus size={13} /> {uploading ? 'Adding…' : 'Add Photos'}
+          </button>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/jpg"
+            multiple
+            hidden
+            disabled={about.photos.length >= MAX_ABOUT_PHOTOS}
+            onChange={handleAddPhotos}
+          />
+        </div>
+        {(photoError || about.photos.length >= MAX_ABOUT_PHOTOS) && (
+          <div className="mb-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+            {about.photos.length > MAX_ABOUT_PHOTOS
+              ? `Maximum 6 images allowed. This package has ${about.photos.length} images; please remove ${about.photos.length - MAX_ABOUT_PHOTOS} image(s).`
+              : photoError || 'Maximum 6 images allowed.'}
+          </div>
+        )}
+        {about.photos.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            No photos uploaded. Empty photo slots are hidden automatically.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            {about.photos.map((p, idx) => (
+              <div key={p.id} className="rounded-md border border-slate-200 bg-white p-2">
+                {p.img && (
+                  <img
+                    src={p.img}
+                    alt={p.name || `Photo ${idx + 1}`}
+                    className="mb-2 h-24 w-full rounded object-cover"
+                  />
+                )}
+                <div className="flex items-center justify-between gap-1">
+                  <label className="cursor-pointer text-[11px] font-medium text-[#7A2E3A] hover:underline">
+                    Replace
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/jpg"
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) replacePhoto(idx, file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateAbout((a) => {
+                        a.photos = a.photos.filter((item) => item.id !== p.id);
+                      })
+                    }
+                    className="text-slate-400 hover:text-red-500"
+                    title="Remove photo"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Closing Brand Section */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+        <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+          Closing Brand Section
+        </div>
+        <Field label="Company / Brand Name">
+          <TextInput
+            value={about.brandName}
+            placeholder="ADN Adventures"
+            onChange={(e) => updateAbout((a) => { a.brandName = e.target.value; })}
+          />
+        </Field>
+        <Field label="Closing Headline">
+          <TextInput
+            value={about.closingHeadline}
+            placeholder="Ready for Your Next Adventure?"
+            onChange={(e) => updateAbout((a) => { a.closingHeadline = e.target.value; })}
+          />
+        </Field>
+        <Field label="Closing Tagline">
+          <TextInput
+            value={about.closingTagline}
+            placeholder="Let us plan a seamless, unforgettable trip..."
+            onChange={(e) => updateAbout((a) => { a.closingTagline = e.target.value; })}
+          />
+        </Field>
+        <Field label="Final Call-to-Action (Optional)">
+          <TextInput
+            value={about.closingCta ?? ''}
+            placeholder="Reach out today to reserve your seats"
+            onChange={(e) => updateAbout((a) => { a.closingCta = e.target.value; })}
+          />
+        </Field>
+      </div>
+    </div>
+  );
 }
 
 function GalleryEditor({

@@ -170,6 +170,45 @@ export type TrainDetails = {
   confirmationText: string;
 };
 
+export type AboutHighlightItem = {
+  id: string;
+  title: string;
+  desc: string;
+};
+
+export type AboutStatItem = {
+  id: string;
+  value: string;
+  label: string;
+};
+
+export type AboutContactData = {
+  pageTag?: string;
+  headline: string;
+  secondaryHeadline?: string;
+  description: string;
+  tagline: string;
+  highlights: AboutHighlightItem[];
+  stats: AboutStatItem[];
+  phone: string;
+  showPhone: boolean;
+  whatsapp: string;
+  showWhatsapp: boolean;
+  instagram: string;
+  showInstagram: boolean;
+  website: string;
+  showWebsite: boolean;
+  email: string;
+  showEmail: boolean;
+  address: string;
+  showAddress: boolean;
+  photos: GalleryItem[];
+  brandName: string;
+  closingHeadline: string;
+  closingTagline: string;
+  closingCta?: string;
+};
+
 export type PageVisibility = Record<PageKey, boolean>;
 
 export type BrochureData = {
@@ -195,6 +234,7 @@ export type BrochureData = {
   cancellation: TextItem[];
   paymentHeading?: string;
   payment: PaymentDetails;
+  about?: AboutContactData;
   pageVisibility?: PageVisibility;
 };
 
@@ -207,7 +247,8 @@ export type PageKey =
   | 'train'
   | 'gallery'
   | 'terms'
-  | 'payment';
+  | 'payment'
+  | 'about';
 
 export const DEFAULT_GALLERY_IMAGES = [
   { name: 'c1.jpeg', url: '/package-builder/gallery/c1.jpeg' },
@@ -303,6 +344,39 @@ export const defaultTrainDetails = (): TrainDetails => ({
   confirmationText: '',
 });
 
+export const defaultAboutContactData = (): AboutContactData => ({
+  pageTag: 'About Us & Contact',
+  headline: "Going the Extra Mile So You Don't Have To...",
+  secondaryHeadline: 'Crafted Journeys With Care',
+  description:
+    'Your journey matters to us. We bring together trusted travel services, thoughtful planning and memorable experiences.',
+  tagline: 'Your Journey Our Responsibilities…',
+  highlights: withIds([
+    { title: 'Trusted Travel Services', desc: 'Transparent planning and reliable on-ground execution.' },
+    { title: 'Personalised Planning', desc: 'Itineraries tailored around your group and travel pace.' },
+    { title: '24/7 Customer Support', desc: 'Dedicated assistance before, during, and after your trip.' },
+    { title: 'Memorable Experiences', desc: 'Curated stays, scenic routes, and seamless transfers.' },
+  ]),
+  stats: [],
+  phone: '',
+  showPhone: true,
+  whatsapp: '',
+  showWhatsapp: true,
+  instagram: '',
+  showInstagram: true,
+  website: '',
+  showWebsite: true,
+  email: '',
+  showEmail: true,
+  address: '',
+  showAddress: true,
+  photos: [],
+  brandName: 'ADN Adventures',
+  closingHeadline: 'Ready for Your Next Adventure?',
+  closingTagline: 'Let us plan a seamless, unforgettable trip for you and your group.',
+  closingCta: 'Reach out today to reserve your seats',
+});
+
 export const defaultPageVisibility = (): PageVisibility => ({
   cover: true,
   why: true,
@@ -313,6 +387,7 @@ export const defaultPageVisibility = (): PageVisibility => ({
   gallery: true,
   terms: true,
   payment: true,
+  about: true,
 });
 
 export const isPageVisible = (
@@ -455,6 +530,7 @@ export const defaultData = (): BrochureData => ({
     rating: 4.9,
     testimonial: 'Best trip we ever had! Everything was perfectly organized and the guides were amazing.',
   },
+  about: defaultAboutContactData(),
   pageVisibility: defaultPageVisibility(),
 });
 
@@ -468,4 +544,5 @@ export const PAGES: { key: PageKey; label: string }[] = [
   { key: 'gallery', label: 'Customer Gallery' },
   { key: 'terms', label: 'Terms & Policies' },
   { key: 'payment', label: 'Payment Details' },
+  { key: 'about', label: 'About Us & Contact' },
 ];

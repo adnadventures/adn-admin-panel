@@ -43,6 +43,12 @@ export async function listSalaryConfigs(): Promise<EmployeeSalaryConfig[]> {
     .sort((a, b) => a.employeeName.localeCompare(b.employeeName));
 }
 
+export async function getPayslipById(id: string): Promise<Payslip | null> {
+  const snap = await adminDb.collection(COL.payslips).doc(id).get();
+  if (!snap.exists || snap.data()?.isDeleted) return null;
+  return serializeDoc<Payslip>(snap);
+}
+
 export async function listPayslips(employeeId?: string): Promise<Payslip[]> {
   let q = adminDb.collection(COL.payslips).where("isDeleted", "==", false);
   if (employeeId) {
