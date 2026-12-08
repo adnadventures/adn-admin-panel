@@ -29,6 +29,7 @@ import {
   PAGES,
   uid,
   GOLD,
+  MAX_READABLE_PRICE_ROWS,
   PAGE_WIDTH,
   PAGE_HEIGHT,
   type BrochureData,
@@ -67,9 +68,48 @@ const migrateSavedData = (saved: unknown): BrochureData => {
       typeof next.itineraryHeading === 'string' && next.itineraryHeading.trim()
         ? next.itineraryHeading
         : fresh.itineraryHeading || 'Day-wise Itinerary',
+    whyHeading:
+      typeof next.whyHeading === 'string' && next.whyHeading.trim()
+        ? next.whyHeading
+        : fresh.whyHeading || 'Why Travel With Us?',
+    inclusionsHeading:
+      typeof next.inclusionsHeading === 'string' && next.inclusionsHeading.trim()
+        ? next.inclusionsHeading
+        : fresh.inclusionsHeading || 'Inclusions & Exclusions',
+    priceHeading: typeof next.priceHeading === 'string' ? next.priceHeading : fresh.priceHeading || '',
+    transportHeading:
+      typeof next.transportHeading === 'string' && next.transportHeading.trim()
+        ? next.transportHeading
+        : fresh.transportHeading || 'Transport Information',
+    galleryHeading:
+      typeof next.galleryHeading === 'string' && next.galleryHeading.trim()
+        ? next.galleryHeading
+        : fresh.galleryHeading || 'Our Happy Travellers',
+    termsHeading:
+      typeof next.termsHeading === 'string' && next.termsHeading.trim()
+        ? next.termsHeading
+        : fresh.termsHeading || 'Terms & Policies',
+    paymentHeading:
+      typeof next.paymentHeading === 'string' && next.paymentHeading.trim()
+        ? next.paymentHeading
+        : fresh.paymentHeading || 'Payment Details',
     cover: { ...fresh.cover, ...(next.cover || {}) },
     why: Array.isArray(next.why) && next.why.length ? next.why : fresh.why,
-    days: Array.isArray(next.days) && next.days.length ? next.days : fresh.days,
+    days: (Array.isArray(next.days) && next.days.length ? next.days : fresh.days).map((dd, idx) => {
+      const dayNum = typeof dd?.dayNumber === 'number' ? dd.dayNumber : idx + 1;
+      return {
+        ...dd,
+        id: dd?.id || uid(),
+        dayNumber: dayNum,
+        title: dd?.title || `Day ${dayNum}`,
+        activitiesHeading: dd?.activitiesHeading ?? 'Activities / Places',
+        activities: Array.isArray(dd?.activities) ? dd.activities : [],
+        highlightsHeading: dd?.highlightsHeading ?? `Day ${dayNum} Highlights`,
+        highlights: Array.isArray(dd?.highlights) ? dd.highlights : [],
+        imgTop: dd?.imgTop ?? null,
+        imgBottom: dd?.imgBottom ?? null,
+      };
+    }),
     inclusions: Array.isArray(next.inclusions) && next.inclusions.length ? next.inclusions : fresh.inclusions,
     exclusions: Array.isArray(next.exclusions) && next.exclusions.length ? next.exclusions : fresh.exclusions,
     priceRows: Array.isArray(next.priceRows) && next.priceRows.length ? next.priceRows : fresh.priceRows,
@@ -174,7 +214,10 @@ export function PackageBuilderView() {
         id: uid(),
         dayNumber: n,
         title: `Day ${n}`,
+        activitiesHeading: 'Activities / Places',
         activities: [{ id: uid(), text: '' }],
+        highlightsHeading: `Day ${n} Highlights`,
+        highlights: [{ id: uid(), text: '' }],
         imgTop: null,
         imgBottom: null,
       });
@@ -214,8 +257,14 @@ export function PackageBuilderView() {
 
   const generatePDF = async () => {
     if (!exportRef.current || generating) return;
+    if (isPageVisible(data, 'price') && data.priceRows.length > MAX_READABLE_PRICE_ROWS) {
+      window.alert(
+        `Price Chart has ${data.priceRows.length} rows, which exceeds the readable single-page A4 limit (${MAX_READABLE_PRICE_ROWS} rows). Please reduce to ${MAX_READABLE_PRICE_ROWS} rows or fewer before exporting PDF.`,
+      );
+      return;
+    }
     setGenerating(true);
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 60));
     try {
       const exportRootEl = exportRef.current;
       const imgs = Array.from(exportRootEl.querySelectorAll('img'));
@@ -248,33 +297,48 @@ export function PackageBuilderView() {
           windowHeight: PAGE_HEIGHT,
           scrollX: 0,
           scrollY: 0,
-          ignoreElements: (el) => {
-            if (el === document.documentElement || el === document.head || document.head.contains(el)) {
-              return false;
-            }
-            if (el.contains(targetPage) || targetPage.contains(el)) {
-              return false;
-            }
-            return true;
-          },
           onclone: (clonedDocument) => {
             const fixStyle = clonedDocument.createElement('style');
             fixStyle.textContent = `
-              img { display: inline !important; vertical-align: baseline !important; }
-              .brochure-page img { display: block !important; }
+              [data-export-root] {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: ${PAGE_WIDTH}px !important;
+                height: auto !important;
+                overflow: visible !important;
+                transform: none !important;
+              }
+              [data-export-root] .brochure-page {
+                width: ${PAGE_WIDTH}px !important;
+                height: ${PAGE_HEIGHT}px !important;
+                min-width: ${PAGE_WIDTH}px !important;
+                max-width: ${PAGE_WIDTH}px !important;
+                min-height: ${PAGE_HEIGHT}px !important;
+                max-height: ${PAGE_HEIGHT}px !important;
+                transform: none !important;
+                margin: 0 !important;
+                box-shadow: none !important;
+              }
+              [data-export-root] .brochure-page .page-inner {
+                flex: 1 1 auto !important;
+                height: 100% !important;
+                min-height: 0 !important;
+              }
+              [data-export-root] .brochure-page *,
+              [data-export-root] .brochure-page *::before,
+              [data-export-root] .brochure-page *::after {
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+              }
+              [data-export-root] .brochure-page .collage-item {
+                transform: none !important;
+              }
             `;
             clonedDocument.head.appendChild(fixStyle);
-
-            const exportRoot = clonedDocument.querySelector('[data-export-root]');
-            const clonedPage = exportRoot?.querySelector('.brochure-page') as HTMLElement | null;
-            if (clonedPage) {
-              clonedPage.style.width = `${PAGE_WIDTH}px`;
-              clonedPage.style.height = `${PAGE_HEIGHT}px`;
-              clonedPage.style.transform = 'none';
-            }
           },
         });
-        const img = canvas.toDataURL('image/jpeg', 0.9);
+        const img = canvas.toDataURL('image/jpeg', 0.92);
         if (i > 0) pdf.addPage('a4', 'portrait');
         pdf.addImage(img, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
         await new Promise((r) => setTimeout(r, 0));
@@ -490,10 +554,11 @@ export function PackageBuilderView() {
         data-export-root
         style={{
           position: 'fixed',
-          left: '-4000px',
+          left: '-10000px',
           top: 0,
           width: PAGE_WIDTH,
-          height: PAGE_HEIGHT,
+          height: 'auto',
+          overflow: 'visible',
           pointerEvents: 'none',
           zIndex: -1,
         }}
@@ -756,21 +821,32 @@ function Editor({
             })
           }
         />
-        <ImageUpload
-          label="Cover Background Image"
-          value={c.bgImage ?? null}
-          onChange={(v) =>
-            set((d) => {
-              d.cover.bgImage = v;
-            })
-          }
-        />
+        <Field label="Eyebrow Text">
+          <TextInput
+            value={c.eyebrow ?? 'Golden Hour Escape'}
+            onChange={(e) =>
+              set((d) => {
+                d.cover.eyebrow = e.target.value;
+              })
+            }
+          />
+        </Field>
         <Field label="Destination Name">
           <TextInput
             value={c.destination}
             onChange={(e) =>
               set((d) => {
                 d.cover.destination = e.target.value;
+              })
+            }
+          />
+        </Field>
+        <Field label="Subtitle">
+          <TextInput
+            value={c.subtitle ?? 'GROUP TRIP'}
+            onChange={(e) =>
+              set((d) => {
+                d.cover.subtitle = e.target.value;
               })
             }
           />
@@ -805,6 +881,16 @@ function Editor({
             onChange={(e) =>
               set((d) => {
                 d.cover.tagline = e.target.value;
+              })
+            }
+          />
+        </Field>
+        <Field label="Seats Badge Text">
+          <TextInput
+            value={c.seatsLabel ?? 'Limited Seats Available!'}
+            onChange={(e) =>
+              set((d) => {
+                d.cover.seatsLabel = e.target.value;
               })
             }
           />
@@ -851,6 +937,17 @@ function Editor({
     return (
       <div>
         <SectionTitle>Why Travel With Us?</SectionTitle>
+        <Field label="Page Heading">
+          <TextInput
+            value={data.whyHeading ?? 'Why Travel With Us?'}
+            onChange={(e) =>
+              set((d) => {
+                d.whyHeading = e.target.value;
+              })
+            }
+            placeholder="Why Travel With Us?"
+          />
+        </Field>
         {data.why.map((item, i) => (
           <div key={item.id} className="mb-4 rounded-md border border-slate-200 p-3">
             <div className="mb-2 text-xs font-bold" style={{ color: GOLD }}>
@@ -949,16 +1046,55 @@ function Editor({
                 }
               />
             </div>
-            <ListEditor
-              label="Activities / Places"
-              items={day.activities}
-              onChange={(v) =>
-                set((d) => {
-                  d.days[activeDay].activities = v;
-                })
-              }
-              fields={[{ key: 'text', placeholder: 'e.g. Suicide Point' }]}
-            />
+            <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+              <Field label="Card 1 Heading">
+                <TextInput
+                  value={day.activitiesHeading ?? 'Activities / Places'}
+                  placeholder="Activities / Places"
+                  onChange={(e) =>
+                    set((d) => {
+                      d.days[activeDay].activitiesHeading = e.target.value;
+                    })
+                  }
+                />
+              </Field>
+              <ListEditor
+                label="Activities / Places"
+                addLabel="Add Content"
+                items={day.activities}
+                onChange={(v) =>
+                  set((d) => {
+                    d.days[activeDay].activities = v;
+                  })
+                }
+                fields={[{ key: 'text', placeholder: 'e.g. Suicide Point' }]}
+              />
+            </div>
+
+            <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+              <Field label="Card 2 Heading">
+                <TextInput
+                  value={day.highlightsHeading ?? `Day ${day.dayNumber} Highlights`}
+                  placeholder={`Day ${day.dayNumber} Highlights`}
+                  onChange={(e) =>
+                    set((d) => {
+                      d.days[activeDay].highlightsHeading = e.target.value;
+                    })
+                  }
+                />
+              </Field>
+              <ListEditor
+                label="Day Highlights"
+                addLabel="Add Highlight"
+                items={day.highlights ?? []}
+                onChange={(v) =>
+                  set((d) => {
+                    d.days[activeDay].highlights = v;
+                  })
+                }
+                fields={[{ key: 'text', placeholder: 'e.g. Sunset viewpoint experience' }]}
+              />
+            </div>
             <ImageUpload
               label="Day Image 1 (Top Right)"
               value={day.imgTop}
@@ -987,6 +1123,17 @@ function Editor({
     return (
       <div>
         <SectionTitle>Inclusions & Exclusions</SectionTitle>
+        <Field label="Page Heading">
+          <TextInput
+            value={data.inclusionsHeading ?? 'Inclusions & Exclusions'}
+            onChange={(e) =>
+              set((d) => {
+                d.inclusionsHeading = e.target.value;
+              })
+            }
+            placeholder="Inclusions & Exclusions"
+          />
+        </Field>
         <ListEditor
           label="Inclusions"
           items={data.inclusions}
@@ -1010,9 +1157,26 @@ function Editor({
   }
 
   if (active === 'price') {
+    const exceedsPriceLimit = data.priceRows.length > MAX_READABLE_PRICE_ROWS;
     return (
       <div>
         <SectionTitle>Price Chart</SectionTitle>
+        {exceedsPriceLimit && (
+          <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+            Price Chart has {data.priceRows.length} rows, which exceeds the readable single-page A4 capacity ({MAX_READABLE_PRICE_ROWS} rows). Reduce to {MAX_READABLE_PRICE_ROWS} rows or fewer before exporting PDF.
+          </div>
+        )}
+        <Field label="Page Heading">
+          <TextInput
+            value={data.priceHeading ?? ''}
+            onChange={(e) =>
+              set((d) => {
+                d.priceHeading = e.target.value;
+              })
+            }
+            placeholder={`${data.cover.destination} Group Trip`}
+          />
+        </Field>
         <ListEditor
           label="Table Rows"
           items={data.priceRows}
@@ -1034,17 +1198,40 @@ function Editor({
   }
 
   if (active === 'train') {
-    return <TrainEditor train={data.train ?? defaultTrainDetails()} set={set} />;
+    return (
+      <TrainEditor
+        train={data.train ?? defaultTrainDetails()}
+        transportHeading={data.transportHeading}
+        set={set}
+      />
+    );
   }
 
   if (active === 'gallery') {
-    return <GalleryEditor gallery={data.gallery} set={set} />;
+    return (
+      <GalleryEditor
+        gallery={data.gallery}
+        galleryHeading={data.galleryHeading}
+        set={set}
+      />
+    );
   }
 
   if (active === 'terms') {
     return (
       <div>
         <SectionTitle>Terms &amp; Policies</SectionTitle>
+        <Field label="Page Heading">
+          <TextInput
+            value={data.termsHeading ?? 'Terms & Policies'}
+            onChange={(e) =>
+              set((d) => {
+                d.termsHeading = e.target.value;
+              })
+            }
+            placeholder="Terms & Policies"
+          />
+        </Field>
         <Field label="Advance Payment %">
           <TextInput
             type="number"
@@ -1110,6 +1297,17 @@ function Editor({
     return (
       <div>
         <SectionTitle>Payment Details</SectionTitle>
+        <Field label="Page Heading">
+          <TextInput
+            value={data.paymentHeading ?? 'Payment Details'}
+            onChange={(e) =>
+              set((d) => {
+                d.paymentHeading = e.target.value;
+              })
+            }
+            placeholder="Payment Details"
+          />
+        </Field>
         <Field label="Bank Name">
           <TextInput value={p.bankName} onChange={f('bankName')} />
         </Field>
@@ -1155,9 +1353,11 @@ function Editor({
 
 function GalleryEditor({
   gallery,
+  galleryHeading,
   set,
 }: {
   gallery: BrochureData['gallery'];
+  galleryHeading?: string;
   set: (fn: (draft: BrochureData) => void) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1249,6 +1449,18 @@ function GalleryEditor({
           {error}
         </div>
       )}
+
+      <Field label="Page Heading">
+        <TextInput
+          value={galleryHeading ?? 'Our Happy Travellers'}
+          onChange={(e) =>
+            set((d) => {
+              d.galleryHeading = e.target.value;
+            })
+          }
+          placeholder="Our Happy Travellers"
+        />
+      </Field>
 
       {gallery.length === 0 ? (
         <div className="rounded-lg border-2 border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
@@ -1491,9 +1703,11 @@ function TrainLegFields({
 
 function TrainEditor({
   train,
+  transportHeading,
   set,
 }: {
   train: TrainDetails;
+  transportHeading?: string;
   set: (fn: (draft: BrochureData) => void) => void;
 }) {
   const mode: TransportType = train.transportType ?? 'train';
@@ -1524,6 +1738,18 @@ function TrainEditor({
   return (
     <div>
       <SectionTitle>Transport Information</SectionTitle>
+
+      <Field label="Page Heading">
+        <TextInput
+          value={transportHeading ?? 'Transport Information'}
+          onChange={(e) =>
+            set((d) => {
+              d.transportHeading = e.target.value;
+            })
+          }
+          placeholder="Transport Information"
+        />
+      </Field>
 
       <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
         <Field label="Transport Type">

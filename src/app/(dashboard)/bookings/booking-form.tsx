@@ -134,7 +134,6 @@ export function BookingForm({
   const symbol = CURRENCIES[currency].symbol;
   const filledSlots = booking?.memberCount ?? 0;
   const availableSlots = Math.max(0, watchedMaxPersons - filledSlots);
-  const remainingCapacity = Math.max(0, HARD_LIMIT - watchedMaxPersons);
 
   function onPackageChange(id: string) {
     const p = packages.find((x) => x.id === id);
@@ -372,9 +371,6 @@ export function BookingForm({
       <Card>
         <CardHeader>
           <CardTitle>Group size &amp; booking slots</CardTitle>
-          <CardDescription>
-            Set the number of persons and total available slots (max {HARD_LIMIT}).
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -412,7 +408,7 @@ export function BookingForm({
               <Err m={errors.maxPersons?.message} />
             </div>
           </div>
-          <div className="grid gap-3 rounded-lg border bg-muted/40 p-3 text-xs sm:grid-cols-3">
+          <div className="grid gap-3 rounded-lg border bg-muted/40 p-3 text-xs sm:grid-cols-2">
             <div>
               <span className="text-muted-foreground block">Persons being booked</span>
               <span className="font-semibold text-foreground">{watchedMinPersons}</span>
@@ -422,10 +418,6 @@ export function BookingForm({
               <span className="font-semibold text-foreground">
                 {availableSlots} / {watchedMaxPersons}
               </span>
-            </div>
-            <div>
-              <span className="text-muted-foreground block">Remaining max capacity</span>
-              <span className="font-semibold text-foreground">{remainingCapacity}</span>
             </div>
           </div>
         </CardContent>

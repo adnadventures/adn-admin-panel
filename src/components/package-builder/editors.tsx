@@ -169,12 +169,14 @@ export function ListEditor<T extends { id: string } & Record<string, any>>({
   onChange,
   fields = [{ key: 'text', placeholder: 'Item' }],
   newItem,
+  addLabel = 'Add Item',
 }: {
   label: string;
   items: T[];
   onChange: (items: T[]) => void;
   fields?: ListFieldSpec[];
   newItem?: Record<string, string>;
+  addLabel?: string;
 }) {
   const update = (id: string, key: string, val: string) =>
     onChange(items.map((it) => (it.id === id ? { ...it, [key]: val } : it)));
@@ -214,7 +216,7 @@ export function ListEditor<T extends { id: string } & Record<string, any>>({
         onClick={add}
         className="mt-2 flex items-center gap-1 text-sm font-medium text-[#7A2E3A] hover:underline"
       >
-        <Plus size={14} /> Add Item
+        <Plus size={14} /> {addLabel}
       </button>
     </div>
   );

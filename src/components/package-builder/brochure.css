@@ -696,13 +696,26 @@
   background: linear-gradient(165deg, #FFF7ED 0%, #FFF1F2 55%, #F8FAFF 100%);
 }
 
+.brochure-page.page-itin-a .page-header,
+.brochure-page.page-itin-b .page-header {
+  flex-shrink: 0;
+}
+
+.brochure-page.page-itin-a .section-head,
+.brochure-page.page-itin-b .section-head {
+  flex-shrink: 0;
+  margin-top: 4px;
+  margin-bottom: 14px;
+}
+
 .brochure-page .timeline-wrap {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 20px;
-  flex: 1;
-  margin-top: 10px;
+  flex: 1 1 auto;
+  margin-top: 4px;
+  margin-bottom: 18px;
 }
 
 .brochure-page .timeline-curve {
@@ -722,19 +735,81 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
+.brochure-page .itin-block--single {
+  grid-template-columns: 1fr;
+}
+
+.brochure-page .timeline-wrap--no-images {
+  gap: 22px;
+  margin-top: 6px;
+  margin-bottom: 18px;
+}
+
+.brochure-page .timeline-wrap--no-images .itin-card {
+  min-height: 365px;
+  padding: 28px 32px;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.brochure-page .timeline-wrap--no-images .big-day-num {
+  font-size: 54px;
+}
+
+.brochure-page .timeline-wrap--no-images .day-label {
+  font-size: 13.5px;
+}
+
+.brochure-page .timeline-wrap--no-images .itin-title {
+  font-size: 26px;
+  margin-bottom: 12px;
+}
+
+.brochure-page .timeline-wrap--no-images .itin-card-subheading {
+  font-size: 13.5px;
+  margin-bottom: 14px;
+}
+
+.brochure-page .timeline-wrap--no-images .itin-list {
+  font-size: 17px;
+  font-weight: 500;
+  gap: 12px;
+  line-height: 1.55;
+}
+
+.brochure-page .timeline-wrap--no-images .itin-list li {
+  padding-left: 20px;
+}
+
+.brochure-page .timeline-wrap--no-images .itin-list li::before {
+  width: 8px;
+  height: 8px;
+  top: 9px;
+}
+
+.brochure-page .itin-card-subheading {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 10px;
 }
 
 .brochure-page .itin-card {
   background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(16px);
   border-radius: 28px;
-  padding: 20px 22px;
+  padding: 22px 24px;
   box-shadow: 0 16px 36px rgba(15, 23, 42, 0.07);
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   height: auto;
+  min-height: 290px;
   border: 1px solid rgba(212, 175, 55, 0.28);
   overflow-wrap: break-word;
   word-break: break-word;
@@ -745,8 +820,8 @@
   overflow: hidden;
   position: relative;
   box-shadow: 0 18px 38px rgba(15, 23, 42, 0.12);
-  height: 245px;
-  min-height: 220px;
+  height: 290px;
+  min-height: 260px;
   background: #e2e8f0;
 }
 
@@ -777,7 +852,7 @@
 }
 
 .brochure-page .day-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -786,7 +861,7 @@
 
 .brochure-page .itin-title {
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 800;
   color: var(--ink);
   margin: 0 0 10px;
@@ -799,24 +874,25 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12.2px;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 500;
   color: #334155;
-  line-height: 1.42;
+  line-height: 1.5;
 }
 
 .brochure-page .itin-list li {
   position: relative;
-  padding-left: 14px;
+  padding-left: 16px;
 }
 
 .brochure-page .itin-list li::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 6px;
-  width: 6px;
-  height: 6px;
+  top: 7px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: var(--coral);
 }
@@ -976,8 +1052,14 @@
   color: var(--ink);
 }
 
+.brochure-page.page-7 .page-header,
+.brochure-page.page-7 .section-head {
+  flex-shrink: 0;
+}
+
 .brochure-page .price-page-stack {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1095,6 +1177,130 @@
   font-size: 13.5px;
   font-weight: 700;
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
+}
+
+/* Dynamic density tiers for Price Chart when rows increase */
+.brochure-page .price-page-stack--md {
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.brochure-page .price-page-stack--md .price-table-card {
+  padding: 14px 18px;
+  flex: 0 0 auto;
+}
+.brochure-page.page-7 .price-page-stack--md .charges-table th {
+  padding: 10px 14px;
+  font-size: 11.5px;
+}
+.brochure-page.page-7 .price-page-stack--md .charges-table td {
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.brochure-page .price-page-stack--md .price-hero-card {
+  padding: 20px 24px;
+  flex: 1 1 auto;
+}
+.brochure-page .price-page-stack--md .price-chip {
+  padding: 16px 20px;
+}
+.brochure-page .price-page-stack--md .price-chip .chip-val {
+  font-size: 34px;
+}
+.brochure-page .price-page-stack--md .price-hl {
+  min-height: 58px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.brochure-page .price-page-stack--lg {
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.brochure-page .price-page-stack--lg .price-table-card {
+  padding: 10px 14px;
+  flex: 0 0 auto;
+}
+.brochure-page.page-7 .price-page-stack--lg .charges-table th {
+  padding: 8px 12px;
+  font-size: 11px;
+}
+.brochure-page.page-7 .price-page-stack--lg .charges-table td {
+  padding: 7px 12px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.brochure-page .price-page-stack--lg .price-hero-card {
+  padding: 14px 18px;
+  border-radius: 24px;
+  flex: 1 1 auto;
+}
+.brochure-page .price-page-stack--lg .price-chips-row {
+  gap: 12px;
+}
+.brochure-page .price-page-stack--lg .price-chip {
+  padding: 12px 16px;
+  border-radius: 18px;
+}
+.brochure-page .price-page-stack--lg .price-chip .chip-val {
+  font-size: 28px;
+  margin-top: 3px;
+}
+.brochure-page .price-page-stack--lg .price-chip .chip-sub {
+  font-size: 11.5px;
+  margin-top: 3px;
+}
+.brochure-page .price-page-stack--lg .price-hl {
+  min-height: 46px;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-radius: 14px;
+}
+
+.brochure-page .price-page-stack--xl {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.brochure-page .price-page-stack--xl .price-table-card {
+  padding: 8px 12px;
+  flex: 0 0 auto;
+}
+.brochure-page.page-7 .price-page-stack--xl .charges-table th {
+  padding: 6px 10px;
+  font-size: 10.5px;
+}
+.brochure-page.page-7 .price-page-stack--xl .charges-table td {
+  padding: 5px 10px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+.brochure-page .price-page-stack--xl .price-hero-card {
+  padding: 12px 16px;
+  border-radius: 22px;
+  flex: 1 1 auto;
+}
+.brochure-page .price-page-stack--xl .price-chips-row {
+  gap: 10px;
+}
+.brochure-page .price-page-stack--xl .price-chip {
+  padding: 10px 14px;
+  border-radius: 16px;
+}
+.brochure-page .price-page-stack--xl .price-chip .chip-lbl {
+  font-size: 10px;
+}
+.brochure-page .price-page-stack--xl .price-chip .chip-val {
+  font-size: 24px;
+  margin-top: 2px;
+}
+.brochure-page .price-page-stack--xl .price-chip .chip-sub {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.brochure-page .price-page-stack--xl .price-hl {
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  border-radius: 12px;
 }
 
 /* =========================================
@@ -1461,4 +1667,109 @@
   border-radius: 999px;
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
   margin-bottom: 10px;
+}
+
+/* PDF / html2canvas safe backdrop & layout rules */
+.brochure-page .brand-pill,
+.brochure-page .page-tag--light,
+.brochure-page .batch-price-pill,
+.brochure-page .itin-card,
+.brochure-page .photo-caption-pill,
+.brochure-page .terms-card,
+.brochure-page .cancel-card,
+.brochure-page .bank-card-layout {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.brochure-page.page-1 .brand-pill {
+  background: #ffffff;
+}
+
+.brochure-page .page-tag--light {
+  background: rgba(212, 175, 55, 0.32);
+}
+
+.brochure-page .batch-price-pill {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.brochure-page .itin-card,
+.brochure-page .terms-card,
+.brochure-page .cancel-card {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.brochure-page .bank-card-layout {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.brochure-page .photo-caption-pill {
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.brochure-page .page-inner {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.brochure-page.page-6 .page-header {
+  margin-bottom: 10px;
+}
+
+.brochure-page.page-6 .ticket-main,
+.brochure-page.page-6 .ticket-stub {
+  padding: 14px 18px;
+}
+
+.brochure-page.page-9 .terms-card {
+  gap: 10px;
+  padding: 16px 20px;
+}
+
+.brochure-page.page-9 .charges-table th,
+.brochure-page.page-9 .charges-table td {
+  padding: 8px 14px;
+}
+
+.brochure-page.page-2 .section-head {
+  margin-top: 8px;
+  margin-bottom: 20px;
+}
+
+.brochure-page.page-2 .bento-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0;
+  margin-bottom: 20px;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  align-content: stretch;
+}
+
+.brochure-page.page-2 .bento-card {
+  height: 100%;
+  padding: 28px 26px;
+  justify-content: space-between;
+}
+
+.brochure-page.page-2 .bento-icon-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+}
+
+.brochure-page.page-2 .bento-num {
+  font-size: 38px;
+}
+
+.brochure-page.page-2 .bento-card h4 {
+  font-size: 21px;
+  margin: 0 0 8px;
+}
+
+.brochure-page.page-2 .bento-card p {
+  font-size: 13.5px;
+  line-height: 1.55;
+  margin: 0;
 }

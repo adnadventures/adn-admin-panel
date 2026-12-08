@@ -130,7 +130,7 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
       <div className="page-inner">
         <PageHeader
           logo={c.logo}
-          tag="Special Batch"
+          tag={c.headerTag?.trim() || 'Special Batch'}
           light
           rightContent={
             <div className="brand-pill" style={{ padding: '6px 14px' }}>
@@ -145,18 +145,18 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
         />
 
         <div className="cover-hero">
-          <div className="cover-eyebrow">Golden Hour Escape</div>
+          <div className="cover-eyebrow">{c.eyebrow || 'Golden Hour Escape'}</div>
           <h1
             className="cover-title"
             style={{ fontSize: titleFontSize, lineHeight: 1.05 }}
           >
             {destText}
           </h1>
-          <div className="cover-subtitle">GROUP TRIP</div>
+          <div className="cover-subtitle">{c.subtitle || 'GROUP TRIP'}</div>
           <div className="cover-duration">{durationLabel}</div>
           <div className="cover-pills">
             <span className="pill-date">{c.tagline || 'Explore With ADN'}</span>
-            <span className="pill-seats">Limited Seats Available!</span>
+            <span className="pill-seats">{c.seatsLabel || 'Limited Seats Available!'}</span>
           </div>
         </div>
 
@@ -212,7 +212,6 @@ const BENTO_ICONS = [
 
 export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
-  const baseRate = d.priceRows[0]?.rate || '₹16,500';
   return (
     <section className="brochure-page page page-2">
       <div
@@ -237,64 +236,7 @@ export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number 
         <PageHeader logo={c.logo} tag="Why ADN Adventures" />
 
         <div className="section-head">
-          <h2 className="section-title">Why Travel With Us?</h2>
-        </div>
-
-        <div className="batch-banner">
-          <div>
-            <div
-              style={{
-                fontSize: 10.5,
-                fontWeight: 700,
-                letterSpacing: '0.16em',
-                textTransform: 'uppercase',
-                color: '#FDE68A',
-              }}
-            >
-              Special Curated Package
-            </div>
-            <h3>{c.destination} Group Trip</h3>
-            <div className="sub">
-              {c.nights} Nights / {c.days} Days • {c.tagline}
-            </div>
-          </div>
-          <div className="batch-price-pill">
-            <div className="num">{baseRate}</div>
-            <div className="per">Per Person</div>
-          </div>
-        </div>
-
-        <div className="pickup-drop-strip">
-          <div className="pd-card">
-            <div className="pd-icon" style={{ background: 'linear-gradient(135deg, #1B1464, #4C1D95)' }}>
-              <svg className="icon" viewBox="0 0 24 24">
-                <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" />
-                <circle cx="12" cy="11" r="2.2" />
-              </svg>
-            </div>
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#475569' }}>
-                Destination
-              </div>
-              <div style={{ fontSize: 13.5, fontWeight: 800, color: '#0F172A' }}>{c.destination}</div>
-            </div>
-          </div>
-
-          <div className="pd-card">
-            <div className="pd-icon" style={{ background: 'linear-gradient(135deg, #F97316, #BE185D)' }}>
-              <svg className="icon" viewBox="0 0 24 24">
-                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
-              </svg>
-            </div>
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#475569' }}>
-                Trusted Service
-              </div>
-              <div style={{ fontSize: 13.5, fontWeight: 800, color: '#0F172A' }}>
-                {d.payment.rating}★ Rated • 24/7 Support
-              </div>
-            </div>
-          </div>
+          <h2 className="section-title">{d.whyHeading?.trim() || 'Why Travel With Us?'}</h2>
         </div>
 
         <div className="bento-grid">
@@ -333,6 +275,13 @@ export function DayPage({
   const isTeal = (day.dayNumber % 2) === 0;
   const pageClass = isTeal ? 'page-itin-a' : 'page-itin-b';
   const numStr = day.dayNumber < 10 ? `0${day.dayNumber}` : `${day.dayNumber}`;
+  const hasImgTop = Boolean(day.imgTop);
+  const hasImgBottom = Boolean(day.imgBottom);
+  const hasNoImages = !hasImgTop && !hasImgBottom;
+  const activitiesList = (day.activities || []).filter((a) => a.text.trim().length > 0);
+  const highlightsList = (day.highlights || []).filter((h) => h.text.trim().length > 0);
+  const activitiesHeading = day.activitiesHeading?.trim() || 'Activities / Places';
+  const highlightsHeading = day.highlightsHeading?.trim() || `Day ${day.dayNumber} Highlights`;
 
   return (
     <section className={`brochure-page page ${pageClass}`}>
@@ -368,61 +317,68 @@ export function DayPage({
           </h2>
         </div>
 
-        <div className="timeline-wrap">
-          <svg className="timeline-curve" viewBox="0 0 44 600" fill="none" preserveAspectRatio="none">
-            <path
-              d="M22 0 C38 150, 6 300, 22 450 C34 520, 14 560, 22 600"
-              stroke={isTeal ? '#0D9488' : '#F97316'}
-              strokeWidth="2.5"
-              strokeDasharray="6 6"
-              strokeOpacity="0.45"
-            />
-          </svg>
+        <div className={`timeline-wrap ${hasNoImages ? 'timeline-wrap--no-images' : ''}`}>
+          {hasImgTop && hasImgBottom && (
+            <svg className="timeline-curve" viewBox="0 0 44 600" fill="none" preserveAspectRatio="none">
+              <path
+                d="M22 0 C38 150, 6 300, 22 450 C34 520, 14 560, 22 600"
+                stroke={isTeal ? '#0D9488' : '#F97316'}
+                strokeWidth="2.5"
+                strokeDasharray="6 6"
+                strokeOpacity="0.45"
+              />
+            </svg>
+          )}
 
-          {/* Top Block: Details Card + Top Image */}
-          <div className="itin-block">
+          {/* Top Block: Card 1 (Activities / Places) + Optional Top Image */}
+          <div className={`itin-block ${!hasImgTop ? 'itin-block--single' : ''}`}>
             <div className="itin-card">
               <div className="day-badge-row">
                 <span className={`big-day-num ${isTeal ? 'big-day-num--teal' : ''}`}>{numStr}</span>
                 <span className="day-label">Day {day.dayNumber}</span>
               </div>
               <h3 className="itin-title">{day.title}</h3>
-              <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
-                {day.activities.slice(0, Math.ceil(day.activities.length / 2) || 4).map((a) => (
-                  <li key={a.id}>{a.text}</li>
-                ))}
-              </ul>
+              <div className="itin-card-subheading" style={{ color: isTeal ? '#0D9488' : '#BE185D' }}>
+                {activitiesHeading}
+              </div>
+              {activitiesList.length > 0 && (
+                <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
+                  {activitiesList.map((a) => (
+                    <li key={a.id}>{a.text}</li>
+                  ))}
+                </ul>
+              )}
             </div>
 
-            <div className="itin-photo-card">
-              <ImgOrPlaceholder src={day.imgTop} alt={day.title} />
-              <span className="photo-caption-pill">Day {day.dayNumber} • Highlight</span>
-            </div>
+            {hasImgTop && (
+              <div className="itin-photo-card">
+                <img src={day.imgTop!} alt={day.title} crossOrigin="anonymous" />
+                <span className="photo-caption-pill">Day {day.dayNumber} • Highlight</span>
+              </div>
+            )}
           </div>
 
-          {/* Bottom Block: Bottom Image + Remaining Activities / Highlights */}
-          <div className="itin-block">
-            <div className="itin-photo-card">
-              <ImgOrPlaceholder src={day.imgBottom} alt={`${day.title} view`} />
-              <span className="photo-caption-pill">{d.cover.destination} • Scenic View</span>
-            </div>
+          {/* Bottom Block: Optional Bottom Image + Card 2 (Day Highlights) */}
+          <div className={`itin-block ${!hasImgBottom ? 'itin-block--single' : ''}`}>
+            {hasImgBottom && (
+              <div className="itin-photo-card">
+                <img src={day.imgBottom!} alt={`${day.title} view`} crossOrigin="anonymous" />
+                <span className="photo-caption-pill">{d.cover.destination} • Scenic View</span>
+              </div>
+            )}
 
             <div className="itin-card">
               <div className="day-badge-row">
                 <span className="day-label" style={{ color: isTeal ? '#0D9488' : '#BE185D' }}>
-                  Day {day.dayNumber} Highlights
+                  {highlightsHeading}
                 </span>
               </div>
-              {day.activities.length > Math.ceil(day.activities.length / 2) ? (
+              {highlightsList.length > 0 && (
                 <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
-                  {day.activities.slice(Math.ceil(day.activities.length / 2)).map((a) => (
-                    <li key={a.id}>{a.text}</li>
+                  {highlightsList.map((h) => (
+                    <li key={h.id}>{h.text}</li>
                   ))}
                 </ul>
-              ) : (
-                <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, margin: 0 }}>
-                  Enjoy a seamless, well-paced day with dedicated support, scenic stops, and curated local experiences.
-                </p>
               )}
             </div>
           </div>
@@ -453,7 +409,7 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
         <PageHeader logo={d.cover.logo} tag="Inclusions & Exclusions" />
 
         <div className="section-head">
-          <h2 className="section-title">Inclusions &amp; Exclusions</h2>
+          <h2 className="section-title">{d.inclusionsHeading?.trim() || 'Inclusions & Exclusions'}</h2>
         </div>
 
         <div className="inc-exc-cols">
@@ -497,6 +453,15 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
 /* ============ PACKAGE PRICE (.page-7) ============ */
 export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
+  const rowCount = d.priceRows.length;
+  const stackDensityClass =
+    rowCount >= 13
+      ? 'price-page-stack--xl'
+      : rowCount >= 8
+        ? 'price-page-stack--lg'
+        : rowCount >= 5
+          ? 'price-page-stack--md'
+          : '';
 
   return (
     <section className="brochure-page page page-7">
@@ -528,11 +493,11 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
             Transparent All-In Group Pricing
           </div>
           <h2 className="section-title" style={{ color: '#0F172A', fontSize: 42 }}>
-            {c.destination} Group Trip
+            {d.priceHeading?.trim() || `${c.destination} Group Trip`}
           </h2>
         </div>
 
-        <div className="price-page-stack">
+        <div className={`price-page-stack ${stackDensityClass}`}>
           {d.priceRows.length > 0 && (
             <div className="terms-card price-table-card">
               <table className="charges-table" style={{ margin: 0 }}>
@@ -629,7 +594,7 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
         <PageHeader logo={d.cover.logo} tag="Our Happy Travellers" />
 
         <div className="section-head">
-          <h2 className="section-title">Our Happy Travellers</h2>
+          <h2 className="section-title">{d.galleryHeading?.trim() || 'Our Happy Travellers'}</h2>
         </div>
 
         <div
@@ -679,19 +644,19 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         <PageHeader logo={d.cover.logo} tag="Terms & Policies" />
 
         <div className="section-head">
-          <h2 className="section-title">Terms &amp; Policies</h2>
+          <h2 className="section-title">{d.termsHeading?.trim() || 'Terms & Policies'}</h2>
         </div>
 
-        <div className="terms-card" style={{ gap: 18, padding: '22px 24px' }}>
+        <div className="terms-card" style={{ gap: 12, padding: '16px 20px' }}>
           <div>
             <div
               style={{
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: 800,
                 textTransform: 'uppercase',
                 letterSpacing: '0.08em',
                 color: '#1B1464',
-                marginBottom: 8,
+                marginBottom: 6,
               }}
             >
               General Terms &amp; Conditions
@@ -701,11 +666,11 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                 background: 'linear-gradient(135deg, #FEF3C7, #FFEDD5)',
                 border: '1px solid rgba(212, 175, 55, 0.5)',
                 borderRadius: 14,
-                padding: '10px 14px',
-                fontSize: 12.5,
+                padding: '8px 12px',
+                fontSize: 12,
                 fontWeight: 700,
                 color: '#1B1464',
-                marginBottom: 10,
+                marginBottom: 8,
               }}
             >
               Booking Confirmation: An advance payment of <strong>{d.advancePct}%</strong> is required to confirm your seat.
@@ -836,7 +801,7 @@ export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
               Official Bank &amp; UPI
             </div>
             <h2 style={{ fontSize: 30, fontWeight: 800, marginTop: 2, color: '#0F172A' }}>
-              Payment Details
+              {d.paymentHeading?.trim() || 'Payment Details'}
             </h2>
 
             <div className="bank-rows">
@@ -1296,7 +1261,7 @@ export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         <div className="section-head" style={{ marginBottom: 4 }}>
           {mode !== 'airplane' && <div className="section-kicker">{kickerLabel}</div>}
           <h2 className="section-title" style={{ fontSize: 34 }}>
-            Transport Information
+            {d.transportHeading?.trim() || 'Transport Information'}
           </h2>
         </div>
 

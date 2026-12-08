@@ -4,6 +4,7 @@ export const NAVY = '#1B1464';
 export const CREAM = '#F8FAFF';
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
+export const MAX_READABLE_PRICE_ROWS = 20;
 
 let idc = 0;
 export const uid = (): string => `id_${Date.now()}_${idc++}`;
@@ -14,10 +15,14 @@ export const withIds = <T extends Record<string, unknown>>(arr: T[]): (T & { id:
 export type CoverData = {
   logo: string | null;
   bgImage?: string | null;
+  headerTag?: string;
+  eyebrow?: string;
   destination: string;
+  subtitle?: string;
   nights: number | string;
   days: number | string;
   tagline: string;
+  seatsLabel?: string;
   img1: string | null;
   img2: string | null;
   img3: string | null;
@@ -38,7 +43,10 @@ export type DayItinerary = {
   id: string;
   dayNumber: number;
   title: string;
+  activitiesHeading?: string;
   activities: ActivityItem[];
+  highlightsHeading?: string;
+  highlights?: ActivityItem[];
   imgTop: string | null;
   imgBottom: string | null;
 };
@@ -166,19 +174,26 @@ export type PageVisibility = Record<PageKey, boolean>;
 
 export type BrochureData = {
   cover: CoverData;
+  whyHeading?: string;
   why: WhyItem[];
   itineraryHeading?: string;
   days: DayItinerary[];
+  inclusionsHeading?: string;
   inclusions: TextItem[];
   exclusions: TextItem[];
+  priceHeading?: string;
   priceRows: PriceRow[];
   priceNotes: TextItem[];
+  transportHeading?: string;
   train?: TrainDetails;
+  galleryHeading?: string;
   gallery: GalleryItem[];
   advancePct: number | string;
+  termsHeading?: string;
   terms: TextItem[];
   paymentCharges: PaymentCharge[];
   cancellation: TextItem[];
+  paymentHeading?: string;
   payment: PaymentDetails;
   pageVisibility?: PageVisibility;
 };
@@ -309,14 +324,19 @@ export const defaultData = (): BrochureData => ({
   cover: {
     logo: null,
     bgImage: null,
+    headerTag: 'Special Batch',
+    eyebrow: 'Golden Hour Escape',
     destination: 'VAGAMON',
+    subtitle: 'GROUP TRIP',
     nights: 2,
     days: 3,
     tagline: 'Your Journey Our Responsibilities…',
+    seatsLabel: 'Limited Seats Available!',
     img1: null,
     img2: null,
     img3: null,
   },
+  whyHeading: 'Why Travel With Us?',
   why: withIds([
     { title: '2+ Years Experience', desc: 'Trusted operational team that plans and executes trips end-to-end.' },
     { title: 'We Listen First', desc: 'Custom itineraries built around what you want — not a fixed package.' },
@@ -331,11 +351,17 @@ export const defaultData = (): BrochureData => ({
       id: uid(),
       dayNumber: 1,
       title: 'Day 1 - Arrival & Sightseeing',
+      activitiesHeading: 'Activities / Places',
       activities: withIds([
         { text: 'Arrival & Check-in' },
         { text: 'Uluppuni Tunnel' },
         { text: 'Suicide Point' },
         { text: 'Pine Forest Walk' },
+      ]),
+      highlightsHeading: 'Day 1 Highlights',
+      highlights: withIds([
+        { text: 'Scenic misty hill arrival & resort check-in' },
+        { text: 'Guided sunset exploration at Pine Forest' },
       ]),
       imgTop: null,
       imgBottom: null,
@@ -344,16 +370,23 @@ export const defaultData = (): BrochureData => ({
       id: uid(),
       dayNumber: 2,
       title: 'Day 2 - Sightseeing',
+      activitiesHeading: 'Activities / Places',
       activities: withIds([
         { text: 'Sunrise Viewpoint' },
         { text: 'Kurisumala Trek' },
         { text: 'Meadows & Tea Gardens' },
         { text: 'Bonfire Evening' },
       ]),
+      highlightsHeading: 'Day 2 Highlights',
+      highlights: withIds([
+        { text: 'Early morning panoramic sunrise trek' },
+        { text: 'Evening bonfire & group activities' },
+      ]),
       imgTop: null,
       imgBottom: null,
     },
   ],
+  inclusionsHeading: 'Inclusions & Exclusions',
   inclusions: withIds([
     { text: 'Deluxe Room Accommodation' },
     { text: 'Pick-up & Drop location' },
@@ -372,6 +405,7 @@ export const defaultData = (): BrochureData => ({
     { text: 'Personal Expenses' },
     { text: 'Any Services Not Mentioned in Inclusions' },
   ]),
+  priceHeading: '',
   priceRows: withIds([
     { persons: '2', rate: '8500', rooms: '1', vehicle: 'Sedan' },
     { persons: '4', rate: '7000', rooms: '2', vehicle: 'Innova' },
@@ -384,9 +418,12 @@ export const defaultData = (): BrochureData => ({
     { text: "Everything under 'Inclusions' is provided; items under 'Exclusions' are payable separately." },
     { text: 'Price may vary depending on your location.' },
   ]),
+  transportHeading: 'Transport Information',
   train: defaultTrainDetails(),
+  galleryHeading: 'Our Happy Travellers',
   gallery: buildDefaultGallery(),
   advancePct: 40,
+  termsHeading: 'Terms & Policies',
   terms: withIds([
     { text: 'Itinerary is subject to change due to weather conditions or unforeseen delays.' },
     { text: 'An advance payment of 40% is required to confirm the booking.' },
@@ -405,6 +442,7 @@ export const defaultData = (): BrochureData => ({
     { text: 'No refund will be provided for no-shows.' },
     { text: 'Refund processing takes 7-10 working days.' },
   ]),
+  paymentHeading: 'Payment Details',
   payment: {
     bankName: 'State Bank of India (SBI)',
     accountName: 'V. Adhithyan',
