@@ -176,6 +176,8 @@ export type InvoiceAttachment = {
 
 export type Invoice = Meta & {
   invoiceNo: string; // ADN-2026-0001
+  isStranger?: boolean;
+  strangerSessionId?: string;
   bookingId: string | null;
   issueDate: ISO;
   tripDestination: string;

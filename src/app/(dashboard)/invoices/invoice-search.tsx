@@ -2,19 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { Search, Trash2, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Pencil, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { deleteInvoice, toggleInvoiceActivation } from "@/actions/invoices";
+import { deleteInvoice } from "@/actions/invoices";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ReportPdfButton } from "@/components/shared/report-pdf-button";
 import { SelectionCheckbox } from "@/components/shared/selection-checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import type { InvoiceActivationState } from "@/lib/data/invoices";
 import { formatMoney, type CurrencyCode } from "@/lib/finance/currency";
 import { formatDate } from "@/lib/format";
 import { reportBulkDelete, runBulkDelete } from "@/lib/bulk-delete";
@@ -59,43 +56,49 @@ export function InvoiceSearch({
   invoices,
   canManage,
   canDownload,
-  initialActivation,
   today,
 }: {
   invoices: Invoice[];
   canManage: boolean;
   canDownload: boolean;
-  initialActivation: InvoiceActivationState;
   today: string;
 }) {
   const router = useRouter();
-  const [activation, setActivation] = useState<InvoiceActivationState>(initialActivation);
-  const [togglingActivation, startToggling] = useTransition();
   const [name, setName] = useState("");
+  const [invoiceNoQuery, setInvoiceNoQuery] = useState("");
+  const [invoiceType, setInvoiceType] = useState<"all" | "normal" | "stranger">("all");
   const [period, setPeriod] = useState<Period>("all-time");
   const [customRange, setCustomRange] = useState<DateRange>({ start: "", end: "" });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
   const range = period === "custom" ? customRange : periodRange(period, today);
   const { start: startDate, end: endDate } = range;
   const invalidRange = Boolean(startDate && endDate && startDate > endDate);
   const filteredInvoices = useMemo(() => {
     if (invalidRange) return [];
     const query = name.trim().toLocaleLowerCase();
+    const invNoQ = invoiceNoQuery.trim().toLocaleLowerCase();
     return invoices.filter((invoice) => {
       const issueDate = invoice.issueDate.slice(0, 10);
+      const isStranger = Boolean(invoice.isStranger);
+      if (invoiceType === "normal" && isStranger) return false;
+      if (invoiceType === "stranger" && !isStranger) return false;
       return (
         (!query || invoice.customer.name.toLocaleLowerCase().includes(query))
+        && (!invNoQ || invoice.invoiceNo.toLocaleLowerCase().includes(invNoQ))
         && (!startDate || issueDate >= startDate)
         && (!endDate || issueDate <= endDate)
       );
     });
-  }, [endDate, invalidRange, invoices, name, startDate]);
+  }, [endDate, invalidRange, invoiceNoQuery, invoiceType, invoices, name, startDate]);
   const totalsByCurrency = filteredInvoices.reduce((totals, invoice) => {
     totals.set(invoice.currency, (totals.get(invoice.currency) ?? 0) + invoice.total);
     return totals;
   }, new Map<CurrencyCode, number>());
-  const hasFilters = Boolean(name || startDate || endDate || period !== "all-time");
+  const hasFilters = Boolean(
+    name || invoiceNoQuery || invoiceType !== "all" || startDate || endDate || period !== "all-time",
+  );
   const periodLabel = period === "custom"
     ? `Custom range: ${startDate || "Any date"} to ${endDate || "Any date"}`
     : period === "all-time"
@@ -150,56 +153,14 @@ export function InvoiceSearch({
     setSelectedIds(new Set());
   }
 
-  function handleActivationToggle(nextEnabled: boolean) {
-    startToggling(async () => {
-      const res = await toggleInvoiceActivation(nextEnabled);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      setActivation({ enabled: res.enabled, activeInvoiceNo: res.activeInvoiceNo });
-      toast.success(
-        res.enabled
-          ? `Invoice Number Activation ON — reusing ${res.activeInvoiceNo}`
-          : "Invoice Number Activation OFF — sequential numbering resumed",
-      );
-      router.refresh();
-    });
-  }
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {canManage ? (
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3.5 py-2.5 text-sm shadow-xs">
-            <div className="flex items-center gap-2.5">
-              <Switch
-                id="invoice-activation-toggle"
-                checked={activation.enabled}
-                disabled={togglingActivation}
-                onCheckedChange={handleActivationToggle}
-              />
-              <Label htmlFor="invoice-activation-toggle" className="cursor-pointer font-medium">
-                Invoice Number Activation
-              </Label>
-            </div>
-            <Badge variant={activation.enabled ? "default" : "outline"}>
-              {activation.enabled ? "ON" : "OFF"}
-            </Badge>
-            {activation.enabled && activation.activeInvoiceNo ? (
-              <span className="text-xs text-muted-foreground">
-                Reusing <strong className="text-foreground">{activation.activeInvoiceNo}</strong> for new invoices
-              </span>
-            ) : (
-              <span className="text-xs text-muted-foreground">
-                New invoices receive sequential numbers
-              </span>
-            )}
-          </div>
-        ) : <div />}
-        {!invalidRange && canDownload && <ReportPdfButton report={pdfReport} canDownload={canDownload} />}
-      </div>
-      <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(8rem,0.8fr))_auto] sm:items-end">
+      {!invalidRange && canDownload && (
+        <div className="flex justify-end">
+          <ReportPdfButton report={pdfReport} canDownload={canDownload} />
+        </div>
+      )}
+      <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(9rem,0.8fr)_repeat(3,minmax(8rem,0.8fr))_auto] sm:items-end">
         <div className="space-y-2">
           <Label htmlFor="invoice-search-name">Client name</Label>
           <div className="relative">
@@ -216,6 +177,39 @@ export function InvoiceSearch({
               className="pl-9"
             />
           </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="invoice-search-number">Invoice Number</Label>
+          <div className="relative">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="invoice-search-number"
+              type="search"
+              value={invoiceNoQuery}
+              onChange={(event) => {
+                setInvoiceNoQuery(event.target.value);
+                setSelectedIds(new Set());
+              }}
+              placeholder="Search invoice number"
+              className="pl-9"
+            />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="invoice-search-type">Invoice Type</Label>
+          <select
+            id="invoice-search-type"
+            value={invoiceType}
+            onChange={(event) => {
+              setInvoiceType(event.target.value as "all" | "normal" | "stranger");
+              setSelectedIds(new Set());
+            }}
+            className="border-input bg-background h-10 w-full rounded-md border px-3 text-sm"
+          >
+            <option value="all">All Invoices</option>
+            <option value="normal">Normal Invoices</option>
+            <option value="stranger">Stranger Invoices</option>
+          </select>
         </div>
         <div className="space-y-2">
           <Label htmlFor="invoice-search-period">Period</Label>
@@ -259,6 +253,8 @@ export function InvoiceSearch({
           disabled={!hasFilters}
           onClick={() => {
             setName("");
+            setInvoiceNoQuery("");
+            setInvoiceType("all");
             setSelectedIds(new Set());
             selectPeriod("all-time");
           }}
@@ -331,6 +327,7 @@ export function InvoiceSearch({
                 <th className="px-4 py-3 font-medium">Date</th>
                 <th className="px-4 py-3 text-right font-medium">Total</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                {canManage && <th className="px-4 py-3 text-right font-medium">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -356,6 +353,11 @@ export function InvoiceSearch({
                     <Link href={`/invoices/${invoice.id}`} className="text-primary underline-offset-4 hover:underline">
                       {invoice.invoiceNo}
                     </Link>
+                    {invoice.isStranger && (
+                      <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        Stranger
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div>{invoice.customer.name}</div>
@@ -369,6 +371,29 @@ export function InvoiceSearch({
                       {statusLabels[invoice.status]}
                     </span>
                   </td>
+                  {canManage && (
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-2">
+                        <Link
+                          href={`/invoices/${invoice.id}/edit`}
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
+                        >
+                          <Pencil className="mr-1.5 size-3.5" />
+                          Edit
+                        </Link>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => setDeleteTarget(invoice)}
+                        >
+                          <Trash2 className="mr-1.5 size-3.5" />
+                          Delete
+                        </Button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -377,19 +402,50 @@ export function InvoiceSearch({
         </div>
       )}
       {canManage && (
-        <ConfirmDialog
-          open={confirmBulkDelete}
-          onOpenChange={setConfirmBulkDelete}
-          title={`Delete ${selectedIds.size} selected invoices?`}
-          description="The selected invoices will be removed from the list. Their deletion will be recorded."
-          confirmLabel="Delete selected"
-          onConfirm={async () => {
-            const result = await runBulkDelete([...selectedIds], deleteInvoice);
-            reportBulkDelete(result, "invoice");
-            setSelectedIds(new Set(result.failedIds));
-            if (result.deletedIds.length > 0) router.refresh();
-          }}
-        />
+        <>
+          <ConfirmDialog
+            open={confirmBulkDelete}
+            onOpenChange={setConfirmBulkDelete}
+            title={`Delete ${selectedIds.size} selected invoices?`}
+            description="The selected invoices will be removed from the list. Their deletion will be recorded."
+            confirmLabel="Delete selected"
+            onConfirm={async () => {
+              const result = await runBulkDelete([...selectedIds], deleteInvoice);
+              reportBulkDelete(result, "invoice");
+              setSelectedIds(new Set(result.failedIds));
+              if (result.deletedIds.length > 0) router.refresh();
+            }}
+          />
+          <ConfirmDialog
+            open={Boolean(deleteTarget)}
+            onOpenChange={(open) => {
+              if (!open) setDeleteTarget(null);
+            }}
+            title={deleteTarget ? `Delete invoice ${deleteTarget.invoiceNo}?` : "Delete invoice?"}
+            description={
+              deleteTarget
+                ? `Invoice ${deleteTarget.invoiceNo} for ${deleteTarget.customer.name} will be removed from Invoice History. Other invoices and numbering sequences will not be affected.`
+                : ""
+            }
+            confirmLabel="Delete"
+            onConfirm={async () => {
+              if (!deleteTarget) return;
+              const res = await deleteInvoice(deleteTarget.id);
+              if (!res.ok) {
+                toast.error(res.error);
+                return;
+              }
+              toast.success(`Invoice ${deleteTarget.invoiceNo} deleted`);
+              setSelectedIds((current) => {
+                const next = new Set(current);
+                next.delete(deleteTarget.id);
+                return next;
+              });
+              setDeleteTarget(null);
+              router.refresh();
+            }}
+          />
+        </>
       )}
     </div>
   );

@@ -1,14 +1,24 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, useTransition, type ChangeEvent } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
-import { createInvoice, updateInvoice, uploadInvoiceDocument } from "@/actions/invoices";
+import {
+  createInvoice,
+  createStrangerInvoice,
+  deleteInvoice,
+  finishStrangerSession,
+  updateInvoice,
+  uploadInvoiceDocument,
+} from "@/actions/invoices";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CURRENCIES, CURRENCY_CODES, formatMoney, percentToBps, toMinor, type CurrencyCode } from "@/lib/finance/currency";
 import { convertMinorAmount } from "@/lib/finance/fx";
 import { calcTotals } from "@/lib/finance/tax";
-import { formatDuration } from "@/lib/format";
+import { formatDate, formatDuration } from "@/lib/format";
 import { invoiceInputSchema, type InvoiceInput } from "@/lib/validators/invoice";
 import type { Invoice, InvoiceAttachment, InvoiceBookingOption } from "@/types/models";
 import type { AppSettings } from "@/lib/validators/settings";
@@ -188,6 +198,9 @@ function initialValues(
 }
 
 export function InvoiceForm({
+  mode = "normal",
+  strangerSession,
+  initialSessionInvoices = [],
   bookings,
   business,
   defaultTax,
@@ -200,8 +213,10 @@ export function InvoiceForm({
   headerDescription,
   backHref,
   backLabel,
-  activationBanner,
 }: {
+  mode?: "normal" | "stranger";
+  strangerSession?: { sessionId: string; invoiceNo: string; invoiceCount: number };
+  initialSessionInvoices?: Invoice[];
   bookings: InvoiceBookingOption[];
   business: AppSettings["business"];
   defaultTax: AppSettings["gst"];
@@ -214,16 +229,24 @@ export function InvoiceForm({
   headerDescription?: string;
   backHref?: string;
   backLabel?: string;
-  activationBanner?: React.ReactNode;
 }) {
+  const isStrangerMode = mode === "stranger" && Boolean(strangerSession);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [finishing, setFinishing] = useState(false);
+  const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
+  const [sessionInvoices, setSessionInvoices] = useState<Invoice[]>(initialSessionInvoices);
+  const [editingStrangerInvoice, setEditingStrangerInvoice] = useState<Invoice | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
+  const [filterCustomer, setFilterCustomer] = useState("");
+  const submitLockRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const [localAttachmentFiles, setLocalAttachmentFiles] = useState<Record<string, File>>({});
-  const defaultValues = initialValues(today, invoice, defaultTax, suggestedInvoiceNo);
+  const effectiveInvoiceNo = isStrangerMode && strangerSession ? strangerSession.invoiceNo : suggestedInvoiceNo;
+  const defaultValues = initialValues(today, invoice, defaultTax, effectiveInvoiceNo);
   const [durationNights, setDurationNights] = useState(() => durationCounts(defaultValues.package.duration).nights);
   const [durationDays, setDurationDays] = useState(() => durationCounts(defaultValues.package.duration).days);
-  const { register, control, handleSubmit, setValue, formState: { errors, isDirty } } = useForm<InvoiceInput>({
+  const { register, control, handleSubmit, setValue, reset, formState: { errors, isDirty } } = useForm<InvoiceInput>({
     resolver: zodResolver(invoiceInputSchema),
     defaultValues,
   });
@@ -345,9 +368,123 @@ export function InvoiceForm({
     }
   }
 
-  function onSubmit(data: InvoiceInput) {
+  function executeFinishSession() {
+    if (!strangerSession || finishing) return;
+    setFinishing(true);
     startTransition(async () => {
       try {
+        const res = await finishStrangerSession(strangerSession.sessionId);
+        if (!res.ok) {
+          toast.error(res.error);
+          setFinishing(false);
+          return;
+        }
+        toast.success(`Stranger session (${strangerSession.invoiceNo}) finished`);
+        router.push("/invoices");
+        router.refresh();
+      } catch {
+        toast.error("Could not finish stranger session. Please try again.");
+        setFinishing(false);
+      }
+    });
+  }
+
+  useEffect(() => {
+    if (isStrangerMode) {
+      setSessionInvoices(initialSessionInvoices);
+    }
+  }, [initialSessionInvoices, isStrangerMode]);
+
+  const hasSessionFilters = Boolean(filterCustomer.trim());
+  const filteredSessionInvoices = useMemo(() => {
+    const custQ = filterCustomer.trim().toLocaleLowerCase();
+    if (!custQ) return sessionInvoices;
+    return sessionInvoices.filter((inv) =>
+      inv.customer.name.toLocaleLowerCase().includes(custQ),
+    );
+  }, [sessionInvoices, filterCustomer]);
+
+  function startEditStrangerInvoice(target: Invoice) {
+    setEditingStrangerInvoice(target);
+    const editValues = initialValues(today, target, defaultTax, target.invoiceNo);
+    reset(editValues);
+    setDurationNights(durationCounts(editValues.package.duration).nights);
+    setDurationDays(durationCounts(editValues.package.duration).days);
+    setLocalAttachmentFiles({});
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function cancelEditStrangerInvoice() {
+    if (!strangerSession) return;
+    setEditingStrangerInvoice(null);
+    const freshDefaults = initialValues(today, null, defaultTax, strangerSession.invoiceNo);
+    reset(freshDefaults);
+    setDurationNights(durationCounts(freshDefaults.package.duration).nights);
+    setDurationDays(durationCounts(freshDefaults.package.duration).days);
+    setLocalAttachmentFiles({});
+  }
+
+  function handleFinishClick() {
+    if (isDirty) {
+      setConfirmFinishOpen(true);
+      return;
+    }
+    executeFinishSession();
+  }
+
+  function onSubmit(data: InvoiceInput) {
+    if (submitLockRef.current || pending) return;
+    submitLockRef.current = true;
+    startTransition(async () => {
+      try {
+        if (isStrangerMode && strangerSession) {
+          if (editingStrangerInvoice) {
+            const result = await updateInvoice(editingStrangerInvoice.id, {
+              ...data,
+              invoiceNo: editingStrangerInvoice.invoiceNo,
+            });
+            if (!result.ok) {
+              toast.error(result.error);
+              return;
+            }
+            toast.success(`Stranger invoice ${editingStrangerInvoice.invoiceNo} updated`);
+            if (result.invoice) {
+              setSessionInvoices((prev) =>
+                prev.map((item) => (item.id === editingStrangerInvoice.id ? result.invoice! : item)),
+              );
+            }
+            setEditingStrangerInvoice(null);
+            const nextDefaults = initialValues(today, null, defaultTax, strangerSession.invoiceNo);
+            reset(nextDefaults);
+            setDurationNights(durationCounts(nextDefaults.package.duration).nights);
+            setDurationDays(durationCounts(nextDefaults.package.duration).days);
+            setLocalAttachmentFiles({});
+            router.refresh();
+            return;
+          }
+
+          const result = await createStrangerInvoice(
+            { ...data, invoiceNo: strangerSession.invoiceNo },
+            strangerSession.sessionId,
+          );
+          if (!result.ok) {
+            toast.error(result.error);
+            return;
+          }
+          const savedNo = result.invoiceNo || strangerSession.invoiceNo;
+          toast.success(`Stranger invoice ${savedNo} saved`);
+          if (result.invoice) {
+            setSessionInvoices((prev) => [result.invoice!, ...prev]);
+          }
+          const nextDefaults = initialValues(today, null, defaultTax, strangerSession.invoiceNo);
+          reset(nextDefaults);
+          setDurationNights(durationCounts(nextDefaults.package.duration).nights);
+          setDurationDays(durationCounts(nextDefaults.package.duration).days);
+          setLocalAttachmentFiles({});
+          router.refresh();
+          return;
+        }
+
         const result = invoice
           ? await updateInvoice(invoice.id, data)
           : await createInvoice(data);
@@ -361,6 +498,8 @@ export function InvoiceForm({
       } catch (error) {
         console.error("Invoice save failed:", error);
         toast.error("Invoice could not be saved. Please try again.");
+      } finally {
+        submitLockRef.current = false;
       }
     });
   }
@@ -376,9 +515,162 @@ export function InvoiceForm({
           hasUnsavedChanges={isDirty}
           confirmTitle="Unsaved Changes"
           confirmMessage="You have unsaved changes. Are you sure you want to leave this page?"
+          actions={
+            isStrangerMode && strangerSession ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary" className="font-mono text-xs">
+                  Stranger Invoice Mode · {strangerSession.invoiceNo}
+                </Badge>
+                <Button
+                  type="button"
+                  onClick={handleFinishClick}
+                  disabled={finishing || pending}
+                >
+                  <CheckCircle2 className="mr-1.5 size-4" />
+                  {finishing ? "Finishing…" : "Finish"}
+                </Button>
+              </div>
+            ) : undefined
+          }
         />
       )}
-      {activationBanner}
+      {isStrangerMode && strangerSession && (
+        <div className="mb-5 space-y-4">
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong>Stranger Invoice Mode Active:</strong> Every invoice saved before clicking{" "}
+                <strong>Finish</strong> will use invoice number{" "}
+                <span className="font-mono font-semibold">{strangerSession.invoiceNo}</span>.{" "}
+                <span className="text-xs opacity-80">
+                  ({sessionInvoices.length} saved in this session)
+                </span>
+              </div>
+              {editingStrangerInvoice && (
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">
+                    Editing: {editingStrangerInvoice.customer.name}
+                  </Badge>
+                  <Button type="button" size="sm" variant="outline" onClick={cancelEditStrangerInvoice}>
+                    Cancel Edit
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Stranger Session Invoices</CardTitle>
+              <CardDescription>
+                Invoices created during this active Stranger session ({strangerSession.invoiceNo}).
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                <div className="space-y-1.5">
+                  <Label htmlFor="stranger-filter-customer">Customer Name</Label>
+                  <div className="relative">
+                    <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      id="stranger-filter-customer"
+                      type="search"
+                      value={filterCustomer}
+                      onChange={(e) => setFilterCustomer(e.target.value)}
+                      placeholder="Search by customer name"
+                      className="pl-9"
+                    />
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!hasSessionFilters}
+                  onClick={() => setFilterCustomer("")}
+                >
+                  <X className="mr-1.5 size-4" /> Clear
+                </Button>
+              </div>
+
+              {sessionInvoices.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  No stranger invoices saved in this session yet. Fill out the form below to create one.
+                </div>
+              ) : filteredSessionInvoices.length === 0 ? (
+                <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                  No session invoices match your customer name search.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[640px] text-left text-sm">
+                    <thead className="bg-muted/70 text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">Invoice Number</th>
+                        <th className="px-4 py-2.5 font-medium">Customer Name</th>
+                        <th className="px-4 py-2.5 font-medium">Date</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {filteredSessionInvoices.map((inv) => (
+                        <tr
+                          key={inv.id}
+                          className={`hover:bg-muted/40 ${
+                            editingStrangerInvoice?.id === inv.id ? "bg-amber-50/60 dark:bg-amber-950/20" : ""
+                          }`}
+                        >
+                          <td className="px-4 py-2.5 font-mono font-medium">
+                            <Link
+                              href={`/invoices/${inv.id}`}
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {inv.invoiceNo}
+                            </Link>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div>{inv.customer.name}</div>
+                            {inv.customer.phone && (
+                              <div className="text-xs text-muted-foreground">{inv.customer.phone}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">{formatDate(inv.issueDate)}</td>
+                          <td className="px-4 py-2.5 text-right font-medium">
+                            {formatMoney(inv.total, inv.currency)}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => startEditStrangerInvoice(inv)}
+                              >
+                                <Pencil className="mr-1.5 size-3.5" />
+                                Edit
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => setDeleteTarget(inv)}
+                              >
+                                <Trash2 className="mr-1.5 size-3.5" />
+                                Delete
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
       <form
         noValidate
         onSubmit={handleSubmit(onSubmit, () => toast.error("Please correct the highlighted fields before saving."))}
@@ -391,7 +683,12 @@ export function InvoiceForm({
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="invoiceNo">Invoice Number</Label>
-                <Input id="invoiceNo" {...register("invoiceNo")} />
+                <Input
+                  id="invoiceNo"
+                  readOnly={isStrangerMode || Boolean(invoice)}
+                  className={isStrangerMode || Boolean(invoice) ? "bg-muted font-mono" : undefined}
+                  {...register("invoiceNo")}
+                />
                 <ErrorText message={errors.invoiceNo?.message} />
               </div>
               <div className="space-y-2">
@@ -654,19 +951,74 @@ export function InvoiceForm({
       </div>
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
-        <Button type="submit" className="w-full sm:w-auto" disabled={pending || uploading}>
-          {pending ? "Saving…" : invoice ? "Save Invoice" : "Create Invoice"}
+        <Button type="submit" className="w-full sm:w-auto" disabled={pending || uploading || finishing}>
+          {pending
+            ? "Saving…"
+            : invoice
+              ? "Save Invoice"
+              : editingStrangerInvoice
+                ? "Update Stranger Invoice"
+                : isStrangerMode
+                  ? "Save Stranger Invoice"
+                  : "Create Invoice"}
         </Button>
-        <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => router.back()}>Cancel</Button>
+        {editingStrangerInvoice ? (
+          <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={cancelEditStrangerInvoice}>
+            Cancel Edit
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => router.back()}>Cancel</Button>
+        )}
         <InvoicePdfButton
           invoiceNo={values.invoiceNo}
-          invoiceId={invoice?.id}
+          invoiceId={editingStrangerInvoice?.id ?? invoice?.id}
           attachments={values.attachments}
           localAttachmentFiles={localAttachmentFiles}
           className="w-full sm:ml-auto sm:w-auto"
         />
       </div>
       </form>
+      {isStrangerMode && strangerSession && (
+        <>
+          <ConfirmDialog
+            open={confirmFinishOpen}
+            onOpenChange={setConfirmFinishOpen}
+            title="Finish Stranger Invoice Mode?"
+            description={`You have unsaved changes in the current form. Any previously saved invoices (${strangerSession.invoiceNo}) will be kept. Do you want to close this stranger session and return to Invoices?`}
+            confirmLabel="Finish Session"
+            onConfirm={executeFinishSession}
+          />
+          <ConfirmDialog
+            open={Boolean(deleteTarget)}
+            onOpenChange={(open) => {
+              if (!open) setDeleteTarget(null);
+            }}
+            title={deleteTarget ? `Delete invoice ${deleteTarget.invoiceNo}?` : "Delete invoice?"}
+            description={
+              deleteTarget
+                ? `Invoice ${deleteTarget.invoiceNo} for ${deleteTarget.customer.name} will be removed from this Stranger session. Other invoices sharing ${deleteTarget.invoiceNo} will not be affected.`
+                : ""
+            }
+            confirmLabel="Delete"
+            onConfirm={async () => {
+              if (!deleteTarget) return;
+              const targetId = deleteTarget.id;
+              const res = await deleteInvoice(targetId);
+              if (!res.ok) {
+                toast.error(res.error);
+                return;
+              }
+              toast.success(`Stranger invoice ${deleteTarget.invoiceNo} deleted`);
+              setSessionInvoices((prev) => prev.filter((item) => item.id !== targetId));
+              if (editingStrangerInvoice?.id === targetId) {
+                cancelEditStrangerInvoice();
+              }
+              setDeleteTarget(null);
+              router.refresh();
+            }}
+          />
+        </>
+      )}
     </>
   );
 }

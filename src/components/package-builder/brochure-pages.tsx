@@ -1398,17 +1398,8 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
 
         {/* Top Section – About Our Company */}
         <div className="about-hero">
-          {a.secondaryHeadline?.trim() && (
-            <div className="section-kicker">{a.secondaryHeadline.trim()}</div>
-          )}
           {a.headline?.trim() && (
             <h2 className="about-headline">{a.headline.trim()}</h2>
-          )}
-          {a.description?.trim() && (
-            <p className="about-desc">{a.description.trim()}</p>
-          )}
-          {a.tagline?.trim() && (
-            <div className="about-tagline-pill">{a.tagline.trim()}</div>
           )}
         </div>
 
@@ -1444,18 +1435,25 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
               <div className="about-contact-card">
                 <div className="about-contact-title">Get In Touch</div>
                 <div className="about-contact-list">
-                  {contactItems.map((item) => (
-                    <div
-                      key={item.key}
-                      className={`about-contact-item ${item.key === 'address' ? 'about-contact-item--full' : ''}`}
-                    >
-                      <span className="about-contact-icon">{renderContactIcon(item.icon)}</span>
-                      <div className="about-contact-text">
-                        <span className="about-contact-lbl">{item.label}</span>
-                        <span className="about-contact-val">{item.value}</span>
+                  {contactItems.map((item) => {
+                    const isFullWidth =
+                      item.key === 'address' ||
+                      item.key === 'instagram' ||
+                      item.key === 'website' ||
+                      item.key === 'email';
+                    return (
+                      <div
+                        key={item.key}
+                        className={`about-contact-item ${isFullWidth ? 'about-contact-item--full' : ''}`}
+                      >
+                        <span className="about-contact-icon">{renderContactIcon(item.icon)}</span>
+                        <div className="about-contact-text">
+                          <span className="about-contact-lbl">{item.label}</span>
+                          <span className="about-contact-val">{item.value}</span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

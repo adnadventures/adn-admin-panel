@@ -166,10 +166,16 @@ export function PackageBuilderView({
   const [active, setActive] = useState<PageKey>('cover');
   const [activeDay, setActiveDay] = useState<number>(0);
   const [generating, setGenerating] = useState<boolean>(false);
+  const [pdfProgress, setPdfProgress] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
   const [loadingRecord, setLoadingRecord] = useState<boolean>(mode === 'edit');
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState<boolean>(false);
   const [pagesMenuOpen, setPagesMenuOpen] = useState<boolean>(false);
+  const draftKey =
+    mode === 'edit' && packageId
+      ? `adn_brochure_draft_edit_${packageId}_v1`
+      : 'adn_brochure_draft_create_v1';
   const [scale, setScale] = useState<number>(0.5);
   const previewWrap = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
@@ -193,12 +199,23 @@ export function PackageBuilderView({
     };
   }, [pagesMenuOpen]);
 
-  // Load saved package when in Edit Mode; start fresh in Create Mode
+  // Load saved package (or active per-mode draft) on mount
   useEffect(() => {
+    setHydrated(false);
     if (mode !== 'edit') {
-      setData(defaultData());
+      try {
+        const draftRaw = window.localStorage.getItem(draftKey);
+        if (draftRaw) {
+          setData(migrateSavedData(JSON.parse(draftRaw)));
+        } else {
+          setData(defaultData());
+        }
+      } catch {
+        setData(defaultData());
+      }
       setLoadingRecord(false);
       setNotFoundError(null);
+      setHydrated(true);
       return;
     }
 
@@ -209,14 +226,30 @@ export function PackageBuilderView({
       if (!record) {
         setNotFoundError('Saved package not found. It may have been deleted.');
       } else {
-        setData(migrateSavedData(record.data));
+        const draftRaw = window.localStorage.getItem(draftKey);
+        if (draftRaw) {
+          setData(migrateSavedData(JSON.parse(draftRaw)));
+        } else {
+          setData(migrateSavedData(record.data));
+        }
       }
     } catch (err) {
       setNotFoundError(err instanceof Error ? err.message : 'Failed to load saved package.');
     } finally {
       setLoadingRecord(false);
+      setHydrated(true);
     }
-  }, [mode, packageId]);
+  }, [mode, packageId, draftKey]);
+
+  // Persist working draft across browser refreshes without affecting other packages
+  useEffect(() => {
+    if (!hydrated || loadingRecord || notFoundError) return;
+    try {
+      window.localStorage.setItem(draftKey, JSON.stringify(data));
+    } catch {
+      // ignore storage quota errors during live typing
+    }
+  }, [data, draftKey, hydrated, loadingRecord, notFoundError]);
 
   // Responsive preview scaling
   useEffect(() => {
@@ -269,6 +302,11 @@ export function PackageBuilderView({
     setData(fresh);
     setActive('cover');
     setActiveDay(0);
+    try {
+      window.localStorage.removeItem(draftKey);
+    } catch {
+      // ignore
+    }
   };
 
   const handleSavePackage = () => {
@@ -281,6 +319,11 @@ export function PackageBuilderView({
       } else {
         createSavedPackage(data);
         toast.success('Package created');
+      }
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // ignore
       }
       router.push('/package-builder');
     } catch (err) {
@@ -308,7 +351,8 @@ export function PackageBuilderView({
       return;
     }
     setGenerating(true);
-    await new Promise((r) => setTimeout(r, 60));
+    setPdfProgress('');
+    await new Promise((r) => setTimeout(r, 40));
     try {
       const exportRootEl = exportRef.current;
       const imgs = Array.from(exportRootEl.querySelectorAll('img'));
@@ -329,11 +373,13 @@ export function PackageBuilderView({
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
 
       for (let i = 0; i < pages.length; i++) {
+        setPdfProgress(`${i + 1}/${pages.length}`);
         const targetPage = pages[i];
         const canvas = await html2canvas(targetPage, {
           scale: 2,
           useCORS: true,
           logging: false,
+          imageTimeout: 0,
           backgroundColor: '#ffffff',
           width: PAGE_WIDTH,
           height: PAGE_HEIGHT,
@@ -341,6 +387,12 @@ export function PackageBuilderView({
           windowHeight: PAGE_HEIGHT,
           scrollX: 0,
           scrollY: 0,
+          ignoreElements: (el) =>
+            el.tagName !== 'HEAD' &&
+            !el.closest('head') &&
+            el !== targetPage &&
+            !targetPage.contains(el) &&
+            !el.contains(targetPage),
           onclone: (clonedDocument) => {
             const fixStyle = clonedDocument.createElement('style');
             fixStyle.textContent = `
@@ -369,11 +421,17 @@ export function PackageBuilderView({
                 height: 100% !important;
                 min-height: 0 !important;
               }
+              [data-export-root] .brochure-page .blob {
+                filter: none !important;
+                opacity: 0.45 !important;
+              }
               [data-export-root] .brochure-page *,
               [data-export-root] .brochure-page *::before,
               [data-export-root] .brochure-page *::after {
                 backdrop-filter: none !important;
                 -webkit-backdrop-filter: none !important;
+                transition: none !important;
+                animation: none !important;
               }
               [data-export-root] .brochure-page .collage-item {
                 transform: none !important;
@@ -383,6 +441,8 @@ export function PackageBuilderView({
           },
         });
         const img = canvas.toDataURL('image/jpeg', 0.92);
+        canvas.width = 0;
+        canvas.height = 0;
         if (i > 0) pdf.addPage('a4', 'portrait');
         pdf.addImage(img, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
         await new Promise((r) => setTimeout(r, 0));
@@ -393,6 +453,7 @@ export function PackageBuilderView({
       window.alert('PDF generation failed: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       setGenerating(false);
+      setPdfProgress('');
     }
   };
 
@@ -549,7 +610,7 @@ export function PackageBuilderView({
             style={{ background: GOLD }}
           >
             {generating ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-            {generating ? 'Generating…' : 'Generate PDF'}
+            {generating ? (pdfProgress ? `Generating ${pdfProgress}…` : 'Generating…') : 'Generate PDF'}
           </button>
         </div>
       </header>
@@ -1511,15 +1572,17 @@ function AboutEditor({
     }
   };
 
-  const replacePhoto = (idx: number, file: File) => {
+  const replacePhoto = (photoId: string, file: File) => {
     if (!file.type.startsWith('image/')) return;
+    setPhotoError(null);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         updateAbout((a) => {
-          if (a.photos[idx]) {
-            a.photos[idx].img = reader.result as string;
-            a.photos[idx].name = file.name;
+          const target = a.photos.find((item) => item.id === photoId);
+          if (target) {
+            target.img = reader.result as string;
+            target.name = file.name;
           }
         });
       }
@@ -1557,33 +1620,11 @@ function AboutEditor({
             onChange={(e) => updateAbout((a) => { a.pageTag = e.target.value; })}
           />
         </Field>
-        <Field label="Secondary Headline (Optional)">
-          <TextInput
-            value={about.secondaryHeadline ?? ''}
-            placeholder="Crafted Journeys With Care"
-            onChange={(e) => updateAbout((a) => { a.secondaryHeadline = e.target.value; })}
-          />
-        </Field>
         <Field label="Main Headline">
           <TextInput
             value={about.headline}
             placeholder="Going the Extra Mile So You Don't Have To..."
             onChange={(e) => updateAbout((a) => { a.headline = e.target.value; })}
-          />
-        </Field>
-        <Field label="Company Introduction / Description">
-          <TextArea
-            rows={3}
-            value={about.description}
-            placeholder="Describe your travel company and services..."
-            onChange={(e) => updateAbout((a) => { a.description = e.target.value; })}
-          />
-        </Field>
-        <Field label="Supporting Tagline">
-          <TextInput
-            value={about.tagline}
-            placeholder="Your Journey Our Responsibilities…"
-            onChange={(e) => updateAbout((a) => { a.tagline = e.target.value; })}
           />
         </Field>
       </div>
@@ -1830,18 +1871,19 @@ function AboutEditor({
                       hidden
                       onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (file) replacePhoto(idx, file);
+                        if (file) replacePhoto(p.id, file);
                         e.target.value = '';
                       }}
                     />
                   </label>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      setPhotoError(null);
                       updateAbout((a) => {
                         a.photos = a.photos.filter((item) => item.id !== p.id);
-                      })
-                    }
+                      });
+                    }}
                     className="text-slate-400 hover:text-red-500"
                     title="Remove photo"
                   >

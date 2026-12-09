@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteInvoice } from "@/actions/invoices";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -42,6 +42,18 @@ export function InvoiceActions({
   return (
     <>
       {showControls && <div className="flex flex-wrap gap-2">
+        <Link
+          href={
+            invoice.isStranger
+              ? "/invoices/strangers"
+              : canManage
+                ? `/invoices/${invoice.id}/edit`
+                : "/invoices"
+          }
+          className={buttonVariants({ variant: "outline" })}
+        >
+          <ArrowLeft className="mr-2 size-4" /> Back
+        </Link>
         <InvoicePdfButton
           invoiceNo={invoice.invoiceNo}
           invoiceId={invoice.id}

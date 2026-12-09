@@ -10,8 +10,8 @@ import { calcTotals } from "@/lib/finance/tax";
 import { buildMoneyEntry } from "@/lib/finance/fx";
 import { percentToBps, toMinor } from "@/lib/finance/currency";
 import { todayIST } from "@/lib/format";
-import { COL, auditEntry, createMeta, deleteMeta, updateMeta } from "@/lib/firestore/helpers";
-import { getInvoice } from "@/lib/data/invoices";
+import { COL, auditEntry, createMeta, deleteMeta, serializeDoc, updateMeta } from "@/lib/firestore/helpers";
+import { formatInvoiceNumber, getInvoice } from "@/lib/data/invoices";
 import { invoiceInputSchema, type InvoiceInput } from "@/lib/validators/invoice";
 import { getSettings } from "@/lib/settings";
 import { getBooking } from "@/lib/data/bookings";
@@ -19,7 +19,7 @@ import { createInvoiceStorageConfig, invoiceObjectStorageError } from "@/lib/r2/
 import type { Invoice, InvoiceAttachment, InvoicePayment, InvoiceStatus } from "@/types/models";
 import type { Role } from "@/types/roles";
 
-type Result = { ok: true; id: string; invoiceNo?: string } | { ok: false; error: string };
+type Result = { ok: true; id: string; invoiceNo?: string; invoice?: Invoice } | { ok: false; error: string };
 const MANAGE: Role[] = ["admin", "manager"];
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 const DOCUMENT_TYPES = {
@@ -156,34 +156,14 @@ export async function createInvoice(input: unknown): Promise<Result> {
     return { ok: false, error: "The selected booking could not be found" };
   }
   const counterRef = adminDb.collection(COL.counters).doc(`invoice-${invoiceYear(data.issueDate)}`);
-  const activationRef = adminDb.collection(COL.counters).doc("invoice-activation");
   const invoiceRef = adminDb.collection(COL.invoices).doc();
   const invoices = adminDb.collection(COL.invoices);
 
   try {
     const invoiceNo = await adminDb.runTransaction(async (tx) => {
-      const [activationSnap, counter] = await Promise.all([
-        tx.get(activationRef),
-        tx.get(counterRef),
-      ]);
-      const activation = activationSnap.data();
-      const activationEnabled = Boolean(activation?.enabled && activation?.activeInvoiceNo);
-
-      if (activationEnabled) {
-        const candidate = String(activation!.activeInvoiceNo);
-        const invoice = buildInvoice(data, candidate, business, settings.fx.rates);
-        tx.set(invoiceRef, { ...invoice, ...createMeta(user) });
-        tx.set(
-          adminDb.collection(COL.auditLogs).doc(),
-          auditEntry(user, "invoice.create", "invoice", invoiceRef.id, {
-            invoiceNo: candidate, total: invoice.total, activationReused: true,
-          }),
-        );
-        return candidate;
-      }
-
+      const counter = await tx.get(counterRef);
       const next = ((counter.data()?.value as number | undefined) ?? 0) + 1;
-      const candidate = data.invoiceNo || `ADN-${invoiceYear(data.issueDate)}-${String(next).padStart(4, "0")}`;
+      const candidate = data.invoiceNo || formatInvoiceNumber(invoiceYear(data.issueDate), next);
       const duplicate = await tx.get(invoices.where("invoiceNo", "==", candidate).where("isDeleted", "==", false));
       if (!duplicate.empty) throw new Error("An invoice with this number already exists");
 
@@ -209,6 +189,128 @@ export async function createInvoice(input: unknown): Promise<Result> {
     }
     throw error;
   }
+}
+
+export async function createStrangerInvoice(input: unknown, sessionId: string): Promise<Result> {
+  const user = await requireModuleEditor("invoices", MANAGE);
+  if (!sessionId) {
+    return { ok: false, error: "Stranger session is not active. Please start a new session." };
+  }
+  const parsed = invoiceInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const data = parsed.data;
+  if (data.attachments.some((attachment) => !attachment.objectPath.startsWith(`invoice-documents/${user.uid}/`))) {
+    return { ok: false, error: "Invalid invoice attachment" };
+  }
+  const settings = await getSettings();
+  if (
+    (data.package.cost > 0 || data.payments.length > 0) && data.currency !== "INR"
+    && (!settings.fx.rates[data.currency] || settings.fx.rates[data.currency] <= 0)
+  ) {
+    return { ok: false, error: `Set an exchange rate for ${data.currency} in Settings before recording invoice payments or package costs` };
+  }
+  const business = {
+    name: settings.business.name,
+    tagline: settings.business.tagline,
+    gstin: settings.business.gstin,
+    address: settings.business.address,
+  };
+  if (data.bookingId && !(await getBooking(data.bookingId))) {
+    return { ok: false, error: "The selected booking could not be found" };
+  }
+
+  const sessionRef = adminDb.collection(COL.counters).doc("invoice-stranger-session");
+  const invoiceRef = adminDb.collection(COL.invoices).doc();
+
+  try {
+    const invoiceNo = await adminDb.runTransaction(async (tx) => {
+      const sessionSnap = await tx.get(sessionRef);
+      const session = sessionSnap.data();
+      if (!session?.active || session.sessionId !== sessionId || typeof session.invoiceNo !== "string" || !session.invoiceNo) {
+        throw new Error("Stranger session is no longer active. Please return to Invoices and start a new session.");
+      }
+
+      const assignedNo = session.invoiceNo;
+      const sessionYear = typeof session.year === "string" ? session.year : invoiceYear(data.issueDate);
+      const sessionSeq = typeof session.seq === "number" ? session.seq : 0;
+      const counterRef = adminDb.collection(COL.counters).doc(`invoice-${sessionYear}`);
+      const counterSnap = await tx.get(counterRef);
+      const currentCounterVal = (counterSnap.data()?.value as number | undefined) ?? 0;
+
+      const invoice = {
+        ...buildInvoice(data, assignedNo, business, settings.fx.rates),
+        isStranger: true,
+        strangerSessionId: sessionId,
+      };
+      const nextCount = (typeof session.invoiceCount === "number" ? session.invoiceCount : 0) + 1;
+
+      if (sessionSeq > currentCounterVal) {
+        tx.set(counterRef, { value: sessionSeq }, { merge: true });
+      }
+      tx.set(invoiceRef, { ...invoice, ...createMeta(user) });
+      tx.set(sessionRef, { invoiceCount: nextCount, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(
+        adminDb.collection(COL.auditLogs).doc(),
+        auditEntry(user, "invoice.create", "invoice", invoiceRef.id, {
+          invoiceNo: assignedNo,
+          total: invoice.total,
+          isStranger: true,
+          strangerSessionId: sessionId,
+        }),
+      );
+      return assignedNo;
+    });
+
+    const savedSnap = await invoiceRef.get();
+    const savedInvoice = savedSnap.exists ? serializeDoc<Invoice>(savedSnap) : undefined;
+
+    revalidatePath("/invoices");
+    revalidatePath("/invoices/strangers");
+    revalidatePath("/finance");
+    revalidatePath("/");
+    return { ok: true, id: invoiceRef.id, invoiceNo, invoice: savedInvoice };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("Stranger session")) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+}
+
+export async function finishStrangerSession(
+  sessionId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireModuleEditor("invoices", MANAGE);
+  const sessionRef = adminDb.collection(COL.counters).doc("invoice-stranger-session");
+
+  await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(sessionRef);
+    const data = snap.data();
+    if (!data?.active) return;
+    if (sessionId && data.sessionId !== sessionId) return;
+
+    tx.set(
+      sessionRef,
+      {
+        active: false,
+        endedAt: FieldValue.serverTimestamp(),
+        endedBy: user.uid,
+      },
+      { merge: true },
+    );
+    tx.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "invoice.stranger_session_finish", "counter", "invoice-stranger-session", {
+        sessionId: data.sessionId ?? sessionId,
+        invoiceNo: data.invoiceNo ?? "",
+        invoiceCount: data.invoiceCount ?? 0,
+      }),
+    );
+  });
+
+  revalidatePath("/invoices");
+  revalidatePath("/invoices/strangers");
+  return { ok: true };
 }
 
 export async function toggleInvoiceActivation(enabled: boolean): Promise<
@@ -327,7 +429,7 @@ export async function updateInvoice(id: string, input: unknown): Promise<Result>
   };
   const invoice = buildInvoice(
     parsed.data,
-    parsed.data.invoiceNo || old.invoiceNo,
+    old.invoiceNo,
     business,
     settings.fx.rates,
     old,
@@ -340,15 +442,22 @@ export async function updateInvoice(id: string, input: unknown): Promise<Result>
       if (!current.exists || current.data()?.isDeleted) {
         throw new Error("Invoice not found");
       }
-      const duplicate = await tx.get(
-        adminDb.collection(COL.invoices)
-          .where("invoiceNo", "==", invoice.invoiceNo)
-          .where("isDeleted", "==", false),
-      );
-      if (duplicate.docs.some((doc) => doc.id !== id)) {
-        throw new Error("An invoice with this number already exists");
+      if (!old.isStranger) {
+        const duplicate = await tx.get(
+          adminDb.collection(COL.invoices)
+            .where("invoiceNo", "==", invoice.invoiceNo)
+            .where("isDeleted", "==", false),
+        );
+        if (duplicate.docs.some((doc) => doc.id !== id)) {
+          throw new Error("An invoice with this number already exists");
+        }
       }
-      tx.update(ref, { ...invoice, ...updateMeta(user) });
+      tx.update(ref, {
+        ...invoice,
+        ...(old.isStranger ? { isStranger: true } : {}),
+        ...(old.strangerSessionId ? { strangerSessionId: old.strangerSessionId } : {}),
+        ...updateMeta(user),
+      });
       tx.set(
         adminDb.collection(COL.auditLogs).doc(),
         auditEntry(user, "invoice.update", "invoice", id, {
@@ -366,11 +475,16 @@ export async function updateInvoice(id: string, input: unknown): Promise<Result>
     throw error;
   }
 
+  const updatedSnap = await ref.get();
+  const updatedInvoice = updatedSnap.exists ? serializeDoc<Invoice>(updatedSnap) : undefined;
+
   revalidatePath("/invoices");
+  revalidatePath("/invoices/strangers");
   revalidatePath("/finance");
   revalidatePath("/");
   revalidatePath(`/invoices/${id}`);
-  return { ok: true, id };
+  revalidatePath(`/invoices/${id}/edit`);
+  return { ok: true, id, invoiceNo: invoice.invoiceNo, invoice: updatedInvoice };
 }
 
 export async function uploadInvoiceDocument(formData: FormData) {
