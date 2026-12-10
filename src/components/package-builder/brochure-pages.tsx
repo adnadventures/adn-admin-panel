@@ -1,16 +1,20 @@
 "use client";
 
 import React from 'react';
+import { useBrochurePageAutoFit } from './use-page-autofit';
 import {
   defaultAboutContactData,
   defaultAirplaneDetails,
   defaultBusDetails,
   defaultTrainDetails,
+  getOnwardTickets,
+  getReturnTickets,
   isPageVisible,
   type AirplaneDetails,
   type BrochureData,
   type BusDetails,
   type DayItinerary,
+  type TrainDetails,
   type TrainLegDetails,
   type TransportType,
 } from '@/lib/package-builder/brochure-defaults';
@@ -30,13 +34,15 @@ const PageHeader = ({
   tag,
   light = false,
   rightContent,
+  style,
 }: {
   logo: string | null;
   tag: string;
   light?: boolean;
   rightContent?: React.ReactNode;
+  style?: React.CSSProperties;
 }) => (
-  <header className="page-header">
+  <header className="page-header" style={style}>
     <div className="brand-pill">
       <img
         src={logo || '/adn-logo.png'}
@@ -106,16 +112,150 @@ const ImgOrPlaceholder = ({
   );
 
 /* ============ PAGE 1: COVER ============ */
+const COVER_FIT_STEPS = [
+  { fontScale: 1.0, headerMb: 20, heroMt: 34, eyebrowMb: 12, subtitleMt: 14, durationMt: 18, pillsMt: 24, pillsGap: 14, featureH: 235, panelPad: 18 },
+  { fontScale: 0.94, headerMb: 14, heroMt: 20, eyebrowMb: 8, subtitleMt: 10, durationMt: 12, pillsMt: 16, pillsGap: 10, featureH: 222, panelPad: 14 },
+  { fontScale: 0.86, headerMb: 10, heroMt: 12, eyebrowMb: 6, subtitleMt: 8, durationMt: 10, pillsMt: 12, pillsGap: 8, featureH: 204, panelPad: 12 },
+  { fontScale: 0.78, headerMb: 8, heroMt: 8, eyebrowMb: 4, subtitleMt: 6, durationMt: 7, pillsMt: 10, pillsGap: 6, featureH: 185, panelPad: 10 },
+  { fontScale: 0.70, headerMb: 6, heroMt: 6, eyebrowMb: 3, subtitleMt: 4, durationMt: 5, pillsMt: 8, pillsGap: 5, featureH: 165, panelPad: 10 },
+  { fontScale: 0.62, headerMb: 4, heroMt: 4, eyebrowMb: 2, subtitleMt: 3, durationMt: 4, pillsMt: 6, pillsGap: 4, featureH: 145, panelPad: 8 },
+  { fontScale: 0.56, headerMb: 4, heroMt: 2, eyebrowMb: 2, subtitleMt: 2, durationMt: 2, pillsMt: 4, pillsGap: 4, featureH: 130, panelPad: 8 },
+] as const;
+
+function maxWordLength(text: string): number {
+  let max = 0;
+  for (const w of text.trim().split(/\s+/)) {
+    if (w.length > max) max = w.length;
+  }
+  return max;
+}
+
+function getCoverWordWrapStyle(text: string, threshold = 12): React.CSSProperties {
+  return maxWordLength(text) > threshold
+    ? { overflowWrap: 'anywhere', wordBreak: 'break-all' }
+    : { overflowWrap: 'anywhere', wordBreak: 'break-word' };
+}
+
 export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
+  const eyebrowText = c.eyebrow || 'Golden Hour Escape';
   const destText = (c.destination || 'KASHMIR').toUpperCase();
-  const destLen = destText.length;
-  const titleFontSize =
-    destLen <= 10 ? 86 : destLen <= 16 ? 64 : destLen <= 24 ? 48 : 38;
+  const subtitleText = c.subtitle || 'GROUP TRIP';
   const durationLabel = `${c.nights} NIGHTS / ${c.days} DAYS`;
+  const taglineText = c.tagline || 'Explore With ADN';
+  const seatsText = c.seatsLabel || 'Limited Seats Available!';
+
+  const coverKey = `${eyebrowText}\0${destText}\0${subtitleText}\0${durationLabel}\0${taglineText}\0${seatsText}\0${c.headerTag ?? ''}`;
+
+  const [fitState, setFitState] = React.useState<{
+    key: string;
+    step: number;
+    overflow: boolean;
+  }>({ key: coverKey, step: 0, overflow: false });
+
+  const activeStep = fitState.key === coverKey ? fitState.step : 0;
+  const isOverflowing = fitState.key === coverKey ? fitState.overflow : false;
+
+  const pageInnerRef = React.useRef<HTMLDivElement | null>(null);
+  const heroRef = React.useRef<HTMLDivElement | null>(null);
+
+  const evaluateCoverFit = React.useCallback(() => {
+    const inner = pageInnerRef.current;
+    const hero = heroRef.current;
+    if (!inner || !hero) return;
+
+    const verticalOverflow = inner.scrollHeight > inner.clientHeight + 1;
+    const horizontalOverflow =
+      inner.scrollWidth > inner.clientWidth + 1 || hero.scrollWidth > hero.clientWidth + 1;
+
+    setFitState((prev) => {
+      const currentStep = prev.key === coverKey ? prev.step : 0;
+      if (verticalOverflow || horizontalOverflow) {
+        if (currentStep < COVER_FIT_STEPS.length - 1) {
+          return { key: coverKey, step: currentStep + 1, overflow: false };
+        }
+        if (prev.key === coverKey && prev.overflow && prev.step === currentStep) {
+          return prev;
+        }
+        return { key: coverKey, step: currentStep, overflow: true };
+      }
+      if (prev.key === coverKey && !prev.overflow && prev.step === currentStep) {
+        return prev;
+      }
+      return { key: coverKey, step: currentStep, overflow: false };
+    });
+  }, [coverKey]);
+
+  React.useLayoutEffect(() => {
+    evaluateCoverFit();
+  }, [evaluateCoverFit, fitState.step, fitState.key]);
+
+  React.useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts?.ready) return;
+    let cancelled = false;
+    document.fonts.ready.then(() => {
+      if (!cancelled) evaluateCoverFit();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [evaluateCoverFit]);
+
+  const stepCfg = COVER_FIT_STEPS[activeStep] ?? COVER_FIT_STEPS[0];
+  const scale = stepCfg.fontScale;
+
+  const eyebrowLen = eyebrowText.length;
+  const baseEyebrowSize = eyebrowLen <= 40 ? 14 : eyebrowLen <= 75 ? 12.5 : 11;
+  const eyebrowFontSize = Math.max(10, Math.round(baseEyebrowSize * scale * 10) / 10);
+  const eyebrowLetterSpacing =
+    eyebrowLen <= 35 && activeStep === 0 ? '0.24em' : eyebrowLen <= 65 ? '0.12em' : '0.05em';
+
+  const destLen = destText.length;
+  const destMaxWord = maxWordLength(destText);
+  const baseTitleSize =
+    destLen <= 10 && destMaxWord <= 10
+      ? 86
+      : destLen <= 16 && destMaxWord <= 14
+        ? 64
+        : destLen <= 24
+          ? 48
+          : destLen <= 42
+            ? 38
+            : destLen <= 70
+              ? 30
+              : 24;
+  const titleFontSize = Math.max(22, Math.round(baseTitleSize * scale));
+
+  const subLen = subtitleText.length;
+  const subMaxWord = maxWordLength(subtitleText);
+  const baseSubtitleSize =
+    subLen <= 20 && subMaxWord <= 12
+      ? 36
+      : subLen <= 38 && subMaxWord <= 16
+        ? 28
+        : subLen <= 65
+          ? 22
+          : subLen <= 105
+            ? 18
+            : subLen <= 160
+              ? 15.5
+              : 14;
+  const subtitleFontSize = Math.max(13, Math.round(baseSubtitleSize * scale * 10) / 10);
+  const subtitleLetterSpacing =
+    subLen <= 24 && activeStep === 0 ? '0.06em' : subLen <= 60 ? '0.03em' : '0.01em';
+
+  const durationFontSize = Math.max(11, Math.round(15 * scale * 10) / 10);
+  const baseTaglineSize = taglineText.length <= 45 ? 13 : taglineText.length <= 80 ? 11.5 : 10.5;
+  const taglineFontSize = Math.max(10, Math.round(baseTaglineSize * scale * 10) / 10);
+  const baseSeatsSize = seatsText.length <= 40 ? 12 : seatsText.length <= 75 ? 11 : 10;
+  const seatsFontSize = Math.max(10, Math.round(baseSeatsSize * scale * 10) / 10);
 
   return (
-    <section className="brochure-page page page-1">
+    <section
+      className="brochure-page page page-1"
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="Cover Page"
+    >
       {c.bgImage && (
         <img
           className="cover-photo"
@@ -128,11 +268,12 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader
           logo={c.logo}
           tag={c.headerTag?.trim() || 'Special Batch'}
           light
+          style={activeStep > 0 ? { marginBottom: stepCfg.headerMb } : undefined}
           rightContent={
             <div className="brand-pill" style={{ padding: '6px 14px' }}>
               <img
@@ -145,25 +286,90 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
           }
         />
 
-        <div className="cover-hero">
-          <div className="cover-eyebrow">{c.eyebrow || 'Golden Hour Escape'}</div>
+        <div
+          className="cover-hero"
+          ref={heroRef}
+          style={activeStep > 0 ? { marginTop: stepCfg.heroMt } : undefined}
+        >
+          <div
+            className="cover-eyebrow"
+            style={{
+              fontSize: eyebrowFontSize,
+              letterSpacing: eyebrowLetterSpacing,
+              marginBottom: stepCfg.eyebrowMb,
+              ...getCoverWordWrapStyle(eyebrowText, 12),
+            }}
+          >
+            {eyebrowText}
+          </div>
           <h1
             className="cover-title"
-            style={{ fontSize: titleFontSize, lineHeight: 1.05 }}
+            style={{
+              fontSize: titleFontSize,
+              lineHeight: destLen > 24 ? 1.18 : 1.14,
+              letterSpacing: destLen > 24 ? '-0.015em' : '-0.03em',
+              ...getCoverWordWrapStyle(destText, 10),
+            }}
           >
             {destText}
           </h1>
-          <div className="cover-subtitle">{c.subtitle || 'GROUP TRIP'}</div>
-          <div className="cover-duration">{durationLabel}</div>
-          <div className="cover-pills">
-            <span className="pill-date">{c.tagline || 'Explore With ADN'}</span>
-            <span className="pill-seats">{c.seatsLabel || 'Limited Seats Available!'}</span>
+          <div
+            className="cover-subtitle"
+            style={{
+              fontSize: subtitleFontSize,
+              letterSpacing: subtitleLetterSpacing,
+              marginTop: stepCfg.subtitleMt,
+              ...getCoverWordWrapStyle(subtitleText, 12),
+            }}
+          >
+            {subtitleText}
+          </div>
+          <div
+            className="cover-duration"
+            style={{
+              fontSize: durationFontSize,
+              marginTop: stepCfg.durationMt,
+              ...getCoverWordWrapStyle(durationLabel, 14),
+            }}
+          >
+            {durationLabel}
+          </div>
+          <div
+            className="cover-pills"
+            style={{ marginTop: stepCfg.pillsMt, gap: stepCfg.pillsGap }}
+          >
+            <span
+              className="pill-date"
+              style={{
+                fontSize: taglineFontSize,
+                letterSpacing: taglineText.length > 45 ? '0.04em' : '0.1em',
+                ...getCoverWordWrapStyle(taglineText, 14),
+              }}
+            >
+              {taglineText}
+            </span>
+            <span
+              className="pill-seats"
+              style={{
+                fontSize: seatsFontSize,
+                letterSpacing: seatsText.length > 40 ? '0.04em' : '0.08em',
+                ...getCoverWordWrapStyle(seatsText, 14),
+              }}
+            >
+              {seatsText}
+            </span>
           </div>
         </div>
 
-        <div className="cover-bottom-panel">
+        <div
+          className="cover-bottom-panel"
+          style={activeStep > 0 ? { padding: stepCfg.panelPad } : undefined}
+        >
           <div className="cover-grid">
-            <div className="cover-feature">
+            <div
+              className="cover-feature"
+              style={activeStep > 0 ? { height: stepCfg.featureH } : undefined}
+            >
               <div className="cover-feature-img">
                 {c.img1 ? (
                   <img src={c.img1} alt={`${c.destination} 1`} crossOrigin="anonymous" />
@@ -173,7 +379,10 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
               </div>
             </div>
 
-            <div className="cover-feature">
+            <div
+              className="cover-feature"
+              style={activeStep > 0 ? { height: stepCfg.featureH } : undefined}
+            >
               <div className="cover-feature-img">
                 {c.img2 ? (
                   <img src={c.img2} alt={`${c.destination} 2`} crossOrigin="anonymous" />
@@ -183,7 +392,10 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
               </div>
             </div>
 
-            <div className="cover-feature">
+            <div
+              className="cover-feature"
+              style={activeStep > 0 ? { height: stepCfg.featureH } : undefined}
+            >
               <div className="cover-feature-img">
                 {c.img3 ? (
                   <img src={c.img3} alt={`${c.destination} 3`} crossOrigin="anonymous" />
@@ -213,8 +425,16 @@ const BENTO_ICONS = [
 
 export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
+  const whyItems = d.why.slice(0, 6);
+  const contentKey = `${d.whyHeading ?? ''}\0${whyItems.map((w) => `${w.title}:${w.desc}`).join('|')}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(contentKey);
   return (
-    <section className="brochure-page page page-2">
+    <section
+      className="brochure-page page page-2"
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="Why Travel With Us?"
+    >
       <div
         className="blob"
         style={{ width: 320, height: 320, background: 'rgba(249,115,22,0.16)', top: -60, right: -60 }}
@@ -233,7 +453,7 @@ export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number 
       </svg>
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={c.logo} tag="Why ADN Adventures" />
 
         <div className="section-head">
@@ -241,18 +461,56 @@ export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number 
         </div>
 
         <div className="bento-grid">
-          {d.why.slice(0, 6).map((w, i) => (
-            <div key={w.id} className={`bento-card bento-${(i % 6) + 1}`}>
-              <div className="bento-top">
-                <div className="bento-icon-wrap">{BENTO_ICONS[i % BENTO_ICONS.length]}</div>
-                <span className="bento-num">0{i + 1}</span>
+          {whyItems.map((w, i) => {
+            const titleText = w.title || '';
+            const descText = w.desc || '';
+            const cardTitleSize =
+              titleText.length > 60
+                ? 14
+                : titleText.length > 38
+                  ? 16
+                  : titleText.length > 24
+                    ? 18.5
+                    : undefined;
+            const cardDescSize =
+              descText.length > 220
+                ? 10.5
+                : descText.length > 150
+                  ? 11.5
+                  : descText.length > 105
+                    ? 12.5
+                    : undefined;
+            return (
+              <div
+                key={w.id}
+                className={`bento-card bento-${(i % 6) + 1}`}
+                data-autofit-card
+              >
+                <div className="bento-top">
+                  <div className="bento-icon-wrap">{BENTO_ICONS[i % BENTO_ICONS.length]}</div>
+                  <span className="bento-num">0{i + 1}</span>
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h4
+                    style={{
+                      ...(cardTitleSize && fitLevel === 0 ? { fontSize: cardTitleSize } : {}),
+                      ...getCoverWordWrapStyle(titleText, 14),
+                    }}
+                  >
+                    {w.title}
+                  </h4>
+                  <p
+                    style={{
+                      ...(cardDescSize && fitLevel === 0 ? { fontSize: cardDescSize, lineHeight: 1.4 } : {}),
+                      ...getCoverWordWrapStyle(descText, 16),
+                    }}
+                  >
+                    {w.desc}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4>{w.title}</h4>
-                <p>{w.desc}</p>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <PageFooter d={d} pageNum={pageNum} />
@@ -283,9 +541,16 @@ export function DayPage({
   const highlightsList = (day.highlights || []).filter((h) => h.text.trim().length > 0);
   const activitiesHeading = day.activitiesHeading?.trim() || 'Activities / Places';
   const highlightsHeading = day.highlightsHeading?.trim() || `Day ${day.dayNumber} Highlights`;
+  const dayKey = `${title}\0${day.dayNumber}\0${day.title}\0${activitiesHeading}\0${highlightsHeading}\0${hasImgTop}\0${hasImgBottom}\0${activitiesList.map((a) => a.text).join('|')}\0${highlightsList.map((h) => h.text).join('|')}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(dayKey);
 
   return (
-    <section className={`brochure-page page ${pageClass}`}>
+    <section
+      className={`brochure-page page ${pageClass}`}
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label={`Day ${day.dayNumber} Itinerary`}
+    >
       <div
         className="blob"
         style={{
@@ -309,7 +574,7 @@ export function DayPage({
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={d.cover.logo} tag={`Day ${day.dayNumber} Itinerary`} />
 
         <div className="section-head">
@@ -319,69 +584,83 @@ export function DayPage({
         </div>
 
         <div className={`timeline-wrap ${hasNoImages ? 'timeline-wrap--no-images' : ''}`}>
-          {hasImgTop && hasImgBottom && (
-            <svg className="timeline-curve" viewBox="0 0 44 600" fill="none" preserveAspectRatio="none">
-              <path
-                d="M22 0 C38 150, 6 300, 22 450 C34 520, 14 560, 22 600"
-                stroke={isTeal ? '#0D9488' : '#F97316'}
-                strokeWidth="2.5"
-                strokeDasharray="6 6"
-                strokeOpacity="0.45"
-              />
-            </svg>
-          )}
-
-          {/* Top Block: Card 1 (Activities / Places) + Optional Top Image */}
-          <div className={`itin-block ${!hasImgTop ? 'itin-block--single' : ''}`}>
-            <div className="itin-card">
+          {/* TOP SECTION: Two Content Cards Side-by-Side */}
+          <div className="itin-cards-row">
+            {/* Left Card: Day-wise Itinerary (Activities / Places) */}
+            <div className="itin-card" data-autofit-card>
               <div className="day-badge-row">
                 <span className={`big-day-num ${isTeal ? 'big-day-num--teal' : ''}`}>{numStr}</span>
               </div>
-              <h3 className="itin-title">{day.title}</h3>
-              <div className="itin-card-subheading" style={{ color: isTeal ? '#0D9488' : '#BE185D' }}>
+              <h3 className="itin-title" style={getCoverWordWrapStyle(day.title || '', 16)}>
+                {day.title}
+              </h3>
+              <div
+                className="itin-card-subheading"
+                style={{
+                  color: isTeal ? '#0D9488' : '#BE185D',
+                  ...getCoverWordWrapStyle(activitiesHeading, 16),
+                }}
+              >
                 {activitiesHeading}
               </div>
               {activitiesList.length > 0 && (
                 <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
                   {activitiesList.map((a) => (
-                    <li key={a.id}>{a.text}</li>
+                    <li key={a.id} style={getCoverWordWrapStyle(a.text, 16)}>
+                      {a.text}
+                    </li>
                   ))}
                 </ul>
               )}
             </div>
 
-            {hasImgTop && (
-              <div className="itin-photo-card">
-                <img src={day.imgTop!} alt={day.title} crossOrigin="anonymous" />
-                <span className="photo-caption-pill">Day {day.dayNumber} • Highlight</span>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Block: Optional Bottom Image + Card 2 (Day Highlights) */}
-          <div className={`itin-block ${!hasImgBottom ? 'itin-block--single' : ''}`}>
-            {hasImgBottom && (
-              <div className="itin-photo-card">
-                <img src={day.imgBottom!} alt={`${day.title} view`} crossOrigin="anonymous" />
-                <span className="photo-caption-pill">{d.cover.destination} • Scenic View</span>
-              </div>
-            )}
-
-            <div className="itin-card">
+            {/* Right Card: Day Highlights */}
+            <div className="itin-card" data-autofit-card>
               <div className="day-badge-row">
-                <span className="day-label" style={{ color: isTeal ? '#0D9488' : '#BE185D' }}>
+                <span
+                  className="day-label"
+                  style={{
+                    color: isTeal ? '#0D9488' : '#BE185D',
+                    ...getCoverWordWrapStyle(highlightsHeading, 16),
+                  }}
+                >
                   {highlightsHeading}
                 </span>
               </div>
               {highlightsList.length > 0 && (
                 <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
                   {highlightsList.map((h) => (
-                    <li key={h.id}>{h.text}</li>
+                    <li key={h.id} style={getCoverWordWrapStyle(h.text, 16)}>
+                      {h.text}
+                    </li>
                   ))}
                 </ul>
               )}
             </div>
           </div>
+
+          {/* BOTTOM SECTION: Two Images Side-by-Side (only when uploaded) */}
+          {(hasImgTop || hasImgBottom) && (
+            <div
+              className={`itin-photos-row ${
+                hasImgTop && hasImgBottom ? 'itin-photos-row--two' : 'itin-photos-row--one'
+              }`}
+            >
+              {hasImgTop && (
+                <div className="itin-photo-card">
+                  <img src={day.imgTop!} alt={day.title} crossOrigin="anonymous" />
+                  <span className="photo-caption-pill">Day {day.dayNumber} • Highlight</span>
+                </div>
+              )}
+
+              {hasImgBottom && (
+                <div className="itin-photo-card">
+                  <img src={day.imgBottom!} alt={`${day.title} view`} crossOrigin="anonymous" />
+                  <span className="photo-caption-pill">{d.cover.destination} • Scenic View</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <PageFooter d={d} pageNum={pageNum} />
@@ -392,8 +671,15 @@ export function DayPage({
 
 /* ============ INCLUSIONS & EXCLUSIONS (.page-8) ============ */
 export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
+  const inclKey = `${d.inclusionsHeading ?? ''}\0${d.inclusions.map((x) => x.text).join('|')}\0${d.exclusions.map((x) => x.text).join('|')}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(inclKey);
   return (
-    <section className="brochure-page page page-8">
+    <section
+      className="brochure-page page page-8"
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="Inclusions & Exclusions"
+    >
       <div
         className="blob"
         style={{ width: 300, height: 300, background: 'rgba(16,185,129,0.14)', top: -40, left: -60 }}
@@ -405,7 +691,7 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={d.cover.logo} tag="Inclusions & Exclusions" />
 
         <div className="section-head">
@@ -462,9 +748,28 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         : rowCount >= 5
           ? 'price-page-stack--md'
           : '';
+  const priceKey = `${d.priceHeading ?? ''}\0${c.destination}\0${c.tagline}\0${d.advancePct}\0${d.priceRows.map((r) => `${r.persons}:${r.rate}:${r.rooms}:${r.vehicle}`).join('|')}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(priceKey);
+
+  // Dynamically allocate available A4 vertical space to the pricing table rows
+  const effectiveRows = Math.max(1, rowCount);
+  const cardPadY = fitLevel >= 4 || rowCount >= 13 ? 10 : rowCount >= 8 ? 14 : 18;
+  const headerHeight = fitLevel >= 4 || rowCount >= 13 ? 32 : rowCount >= 8 ? 36 : 42;
+  const targetTableArea = Math.max(360, 535 - fitLevel * 22);
+  const availableBodyH = Math.max(120, targetTableArea - cardPadY * 2 - headerHeight);
+  const dynamicRowH = Math.max(24, Math.min(160, Math.floor(availableBodyH / effectiveRows)));
+
+  const thFontSize = dynamicRowH >= 75 ? 13 : dynamicRowH >= 48 ? 12 : dynamicRowH >= 34 ? 11 : 10;
+  const tdFontSize = dynamicRowH >= 75 ? 15.5 : dynamicRowH >= 52 ? 14 : dynamicRowH >= 38 ? 12.5 : dynamicRowH >= 29 ? 11.5 : 10.5;
+  const cellPadY = Math.max(3, Math.min(18, Math.floor((dynamicRowH - tdFontSize * 1.25) / 2)));
 
   return (
-    <section className="brochure-page page page-7">
+    <section
+      className="brochure-page page page-7"
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="Price Chart"
+    >
       <div
         className="blob"
         style={{ width: 320, height: 320, background: 'rgba(249,115,22,0.18)', top: -50, right: -50 }}
@@ -476,7 +781,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={c.logo} tag="Package Price" />
 
         <div className="section-head" style={{ textAlign: 'center' }}>
@@ -499,27 +804,34 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
 
         <div className={`price-page-stack ${stackDensityClass}`}>
           {d.priceRows.length > 0 && (
-            <div className="terms-card price-table-card">
+            <div
+              className="terms-card price-table-card"
+              style={{ padding: `${cardPadY}px 20px` }}
+            >
               <table className="charges-table" style={{ margin: 0 }}>
                 <thead>
                   <tr>
-                    <th>Persons</th>
-                    <th>Rate</th>
-                    <th>Rooms</th>
-                    <th>Vehicle</th>
+                    <th style={{ fontSize: thFontSize, padding: `${Math.max(5, Math.min(14, cellPadY))}px 14px` }}>Persons</th>
+                    <th style={{ fontSize: thFontSize, padding: `${Math.max(5, Math.min(14, cellPadY))}px 14px` }}>Rate</th>
+                    <th style={{ fontSize: thFontSize, padding: `${Math.max(5, Math.min(14, cellPadY))}px 14px` }}>Rooms</th>
+                    <th style={{ fontSize: thFontSize, padding: `${Math.max(5, Math.min(14, cellPadY))}px 14px` }}>Vehicle</th>
                   </tr>
                 </thead>
                 <tbody>
                   {d.priceRows.map((r) => (
-                    <tr key={r.id}>
-                      <td>
+                    <tr key={r.id} style={{ height: dynamicRowH }}>
+                      <td style={{ fontSize: tdFontSize, padding: `${cellPadY}px 14px`, lineHeight: 1.25 }}>
                         <strong>{r.persons}</strong>
                       </td>
-                      <td>
+                      <td style={{ fontSize: tdFontSize, padding: `${cellPadY}px 14px`, lineHeight: 1.25 }}>
                         <strong style={{ color: '#BE185D' }}>{r.rate}</strong>
                       </td>
-                      <td>{r.rooms}</td>
-                      <td>{r.vehicle}</td>
+                      <td style={{ fontSize: tdFontSize, padding: `${cellPadY}px 14px`, lineHeight: 1.25 }}>
+                        {r.rooms}
+                      </td>
+                      <td style={{ fontSize: tdFontSize, padding: `${cellPadY}px 14px`, lineHeight: 1.25 }}>
+                        {r.vehicle}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -527,44 +839,42 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
             </div>
           )}
 
-          <div className="price-hero-card">
-            <div className="price-chips-row" style={{ marginTop: 0 }}>
-              <div className="price-chip">
-                <div className="chip-lbl">Advance Booking</div>
-                <div className="chip-val">{d.advancePct}%</div>
-                <div className="chip-sub">Confirm your seat for the trip</div>
+          <div className="price-chips-row" style={{ marginTop: 0 }}>
+            <div className="price-chip">
+              <div className="chip-lbl">Advance Booking</div>
+              <div className="chip-val">{d.advancePct}%</div>
+              <div className="chip-sub">Confirm your seat for the trip</div>
+            </div>
+            <div className="price-chip">
+              <div className="chip-lbl">Duration</div>
+              <div className="chip-val">
+                {c.nights}N / {c.days}D
               </div>
-              <div className="price-chip">
-                <div className="chip-lbl">Duration</div>
-                <div className="chip-val">
-                  {c.nights}N / {c.days}D
-                </div>
-                <div className="chip-sub">{c.tagline || 'Complete Tour Package'}</div>
-              </div>
+              <div className="chip-sub">{c.tagline || 'Complete Tour Package'}</div>
             </div>
           </div>
 
           <div className="price-highlights-grid">
-          <div className="price-hl">
-            <svg className="icon" style={{ color: '#F97316' }} viewBox="0 0 24 24">
-              <rect x="4" y="3" width="16" height="14" rx="3" />
-              <path d="M4 11h16" />
-            </svg>
-            <span>Curated Transfers</span>
+            <div className="price-hl">
+              <svg className="icon" style={{ color: '#F97316' }} viewBox="0 0 24 24">
+                <rect x="4" y="3" width="16" height="14" rx="3" />
+                <path d="M4 11h16" />
+              </svg>
+              <span>Curated Transfers</span>
+            </div>
+            <div className="price-hl">
+              <svg className="icon" style={{ color: '#DC2626' }} viewBox="0 0 24 24">
+                <path d="M3 21h18M5 21V7l7-4 7 4v14" />
+              </svg>
+              <span>Quality Stays</span>
+            </div>
+            <div className="price-hl">
+              <svg className="icon" style={{ color: '#0D9488' }} viewBox="0 0 24 24">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              <span>24/7 Trip Support</span>
+            </div>
           </div>
-          <div className="price-hl">
-            <svg className="icon" style={{ color: '#DC2626' }} viewBox="0 0 24 24">
-              <path d="M3 21h18M5 21V7l7-4 7 4v14" />
-            </svg>
-            <span>Quality Stays</span>
-          </div>
-          <div className="price-hl">
-            <svg className="icon" style={{ color: '#0D9488' }} viewBox="0 0 24 24">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            </svg>
-            <span>24/7 Trip Support</span>
-          </div>
-        </div>
         </div>
 
         <PageFooter d={d} pageNum={pageNum} />
@@ -577,8 +887,44 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
 const ROT_CLASSES = ['rot-l', 'rot-r', 'rot-l2', 'rot-r2'];
 
 export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
+  const galleryKey = `${d.galleryHeading ?? ''}\0${d.gallery.map((g) => `${g.id}:${g.name}:${Boolean(g.img)}`).join('|')}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(galleryKey);
+
+  const count = d.gallery.length;
+  const cols =
+    count <= 6
+      ? 3
+      : count <= 9
+        ? fitLevel >= 2
+          ? 4
+          : 3
+        : count <= 16
+          ? fitLevel >= 3
+            ? 5
+            : 4
+          : count <= 25
+            ? fitLevel >= 2
+              ? 5
+              : 4
+            : fitLevel >= 2
+              ? 6
+              : 5;
+  const rows = Math.max(1, Math.ceil(count / cols));
+  const gapPx = fitLevel >= 4 ? 7 : fitLevel >= 2 ? 10 : 16;
+  const availableGridHeight = fitLevel >= 5 ? 880 : fitLevel >= 2 ? 840 : 800;
+  const maxItemHeightForRows = Math.floor(
+    (availableGridHeight - gapPx * (rows - 1) - 12) / rows,
+  );
+  const preferredHeight = count > 12 ? 140 : count > 9 ? 160 : 185;
+  const itemHeight = Math.max(64, Math.min(preferredHeight, maxItemHeightForRows));
+
   return (
-    <section className="brochure-page page page-9">
+    <section
+      className="brochure-page page page-9"
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="Customer Gallery"
+    >
       <div
         className="blob"
         style={{ width: 300, height: 300, background: 'rgba(249,115,22,0.14)', top: -50, left: -50 }}
@@ -590,7 +936,7 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={d.cover.logo} tag="Our Happy Travellers" />
 
         <div className="section-head">
@@ -600,18 +946,15 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
         <div
           className="masonry-collage"
           style={{
-            gridTemplateColumns:
-              d.gallery.length > 9 ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)',
+            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+            gap: gapPx,
           }}
         >
           {d.gallery.map((g, idx) => (
             <div
               key={g.id}
               className={`collage-item ${ROT_CLASSES[idx % ROT_CLASSES.length]}`}
-              style={{
-                height:
-                  d.gallery.length > 12 ? 132 : d.gallery.length > 9 ? 160 : 180,
-              }}
+              style={{ height: itemHeight }}
             >
               <ImgOrPlaceholder src={g.img} alt={g.name || `Traveller ${idx + 1}`} />
               {g.name && <span className="photo-caption-pill">{g.name}</span>}
@@ -627,8 +970,15 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
 
 /* ============ TERMS & CONDITIONS ============ */
 export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
+  const termsKey = `${d.termsHeading ?? ''}\0${d.advancePct}\0${d.paymentCharges.map((pc) => `${pc.window}:${pc.charge}`).join('|')}\0${d.terms.map((t) => t.text).join('|')}\0${d.cancellation.map((c) => c.text).join('|')}\0${d.priceNotes.map((n) => n.text).join('|')}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(termsKey);
   return (
-    <section className="brochure-page page page-9">
+    <section
+      className="brochure-page page page-9"
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="Terms & Policies"
+    >
       <div
         className="blob"
         style={{ width: 300, height: 300, background: 'rgba(27,20,100,0.1)', top: -40, right: -50 }}
@@ -640,7 +990,7 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={d.cover.logo} tag="Terms & Policies" />
 
         <div className="section-head">
@@ -771,8 +1121,15 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
 /* ============ PAYMENT DETAILS ============ */
 export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
   const p = d.payment;
+  const payKey = `${d.paymentHeading ?? ''}\0${JSON.stringify(p)}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(payKey);
   return (
-    <section className="brochure-page page page-10">
+    <section
+      className="brochure-page page page-10"
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="Payment Details"
+    >
       <div
         className="blob"
         style={{ width: 360, height: 360, background: 'rgba(236,72,153,0.22)', top: -80, right: -60 }}
@@ -784,7 +1141,7 @@ export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={d.cover.logo} tag="Payment & Booking" />
 
         <div className="bank-card-layout">
@@ -911,7 +1268,7 @@ function TrainTicketCard({
   ].filter((x): x is { label: string; value: string } => x !== null);
 
   return (
-    <div className="ticket-card">
+    <div className="ticket-card" data-autofit-card>
       <div className="ticket-main">
         <div
           style={{
@@ -932,9 +1289,23 @@ function TrainTicketCard({
           <span>{journeyLabel}</span>
         </div>
 
-        {leg.routeTitle && <div className="ticket-route">{leg.routeTitle}</div>}
+        {leg.routeTitle && (
+          <div className="ticket-route" style={getCoverWordWrapStyle(leg.routeTitle, 16)}>
+            {leg.routeTitle}
+          </div>
+        )}
         {leg.description && (
-          <div style={{ fontSize: 12.5, color: '#475569', marginTop: 3 }}>{leg.description}</div>
+          <div
+            className="ticket-description"
+            style={{
+              fontSize: 12.5,
+              color: '#475569',
+              marginTop: 3,
+              ...getCoverWordWrapStyle(leg.description, 16),
+            }}
+          >
+            {leg.description}
+          </div>
         )}
 
         {metaItems.length > 0 && (
@@ -942,13 +1313,23 @@ function TrainTicketCard({
             {metaItems.map((m) => (
               <div key={m.label} className="ticket-meta-item">
                 <label>{m.label}</label>
-                <span>{m.value}</span>
+                <span className="ticket-meta-value" style={getCoverWordWrapStyle(m.value, 16)}>{m.value}</span>
               </div>
             ))}
           </div>
         )}
         {leg.additionalInfo && (
-          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 10, paddingTop: 8, borderTop: '1px dashed #CBD5E1' }}>
+          <div
+            className="ticket-additional-info"
+            style={{
+              fontSize: 11.5,
+              color: '#475569',
+              marginTop: 10,
+              paddingTop: 8,
+              borderTop: '1px dashed #CBD5E1',
+              ...getCoverWordWrapStyle(leg.additionalInfo, 16),
+            }}
+          >
             {leg.additionalInfo}
           </div>
         )}
@@ -1028,7 +1409,7 @@ function AirplaneTicketCard({ flight }: { flight: AirplaneDetails }) {
   ].filter((x): x is { label: string; value: string } => x !== null);
 
   return (
-    <div className="ticket-card">
+    <div className="ticket-card" data-autofit-card>
       <div className="ticket-main">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1060,18 +1441,18 @@ function AirplaneTicketCard({ flight }: { flight: AirplaneDetails }) {
         )}
 
         {metaItems.length > 0 && (
-          <div className="ticket-meta-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+          <div className="ticket-meta-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
             {metaItems.map((m) => (
               <div key={m.label} className="ticket-meta-item">
                 <label>{m.label}</label>
-                <span>{m.value}</span>
+                <span className="ticket-meta-value">{m.value}</span>
               </div>
             ))}
           </div>
         )}
 
         {flight.additionalInfo && (
-          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 12, paddingTop: 10, borderTop: '1px dashed #CBD5E1' }}>
+          <div className="ticket-additional-info" style={{ fontSize: 11.5, color: '#475569', marginTop: 12, paddingTop: 10, borderTop: '1px dashed #CBD5E1' }}>
             {flight.additionalInfo}
           </div>
         )}
@@ -1125,7 +1506,7 @@ function BusTicketCard({ bus }: { bus: BusDetails }) {
   ].filter((x): x is { label: string; value: string } => x !== null);
 
   return (
-    <div className="ticket-card">
+    <div className="ticket-card" data-autofit-card>
       <div className="ticket-main">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1155,18 +1536,18 @@ function BusTicketCard({ bus }: { bus: BusDetails }) {
         )}
 
         {metaItems.length > 0 && (
-          <div className="ticket-meta-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+          <div className="ticket-meta-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
             {metaItems.map((m) => (
               <div key={m.label} className="ticket-meta-item">
                 <label>{m.label}</label>
-                <span>{m.value}</span>
+                <span className="ticket-meta-value">{m.value}</span>
               </div>
             ))}
           </div>
         )}
 
         {bus.additionalInfo && (
-          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 12, paddingTop: 10, borderTop: '1px dashed #CBD5E1' }}>
+          <div className="ticket-additional-info" style={{ fontSize: 11.5, color: '#475569', marginTop: 12, paddingTop: 10, borderTop: '1px dashed #CBD5E1' }}>
             {bus.additionalInfo}
           </div>
         )}
@@ -1203,21 +1584,74 @@ function BusTicketCard({ bus }: { bus: BusDetails }) {
   );
 }
 
-export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
+export const MAX_TICKETS_PER_TRAIN_PAGE = 3;
+
+export type TrainTicketEntry = {
+  leg: TrainLegDetails;
+  journeyLabel: string;
+  isReturn: boolean;
+};
+
+export function getTrainTicketChunks(t: TrainDetails): TrainTicketEntry[][] {
+  const mode: TransportType = t.transportType ?? 'train';
+  if (mode !== 'train') return [[]];
+  const onwardList = getOnwardTickets(t);
+  const returnList = getReturnTickets(t);
+  const combined: TrainTicketEntry[] = [
+    ...onwardList.map((leg, idx) => ({
+      leg,
+      journeyLabel: onwardList.length > 1 ? `Onward Journey #${idx + 1}` : 'Onward Journey',
+      isReturn: false,
+    })),
+    ...returnList.map((leg, idx) => ({
+      leg,
+      journeyLabel: returnList.length > 1 ? `Return Journey #${idx + 1}` : 'Return Journey',
+      isReturn: true,
+    })),
+  ];
+  if (combined.length === 0) return [[]];
+  const chunks: TrainTicketEntry[][] = [];
+  for (let i = 0; i < combined.length; i += MAX_TICKETS_PER_TRAIN_PAGE) {
+    chunks.push(combined.slice(i, i + MAX_TICKETS_PER_TRAIN_PAGE));
+  }
+  return chunks;
+}
+
+export function getTrainPageCount(data: BrochureData): number {
+  const t = data.train ?? defaultTrainDetails();
+  return getTrainTicketChunks(t).length;
+}
+
+export function TrainPage({
+  d,
+  pageNum,
+  trainPageIndex = 0,
+}: {
+  d: BrochureData;
+  pageNum?: number;
+  trainPageIndex?: number;
+}) {
   const t = d.train ?? defaultTrainDetails();
   const mode: TransportType = t.transportType ?? 'train';
-  const hasReturnCard = Boolean(
-    t.dayRange || t.dayLabel || t.journeyTitle || t.journeyPoints.length > 0,
-  );
-  const kickerLabel =
-    mode === 'airplane'
-      ? 'Flight Boarding Pass'
-      : mode === 'bus'
-        ? 'Coach & Bus Ticket'
-        : 'Rail Boarding Passes';
+  const chunks = getTrainTicketChunks(t);
+  const safePageIndex = Math.max(0, Math.min(trainPageIndex, chunks.length - 1));
+  const pageTickets = chunks[safePageIndex] ?? [];
+  const ticketCountOnPage = pageTickets.length;
+  const trainKey = `${d.transportHeading ?? ''}\0${mode}\0${safePageIndex}\0${chunks.length}\0${JSON.stringify(pageTickets)}\0${JSON.stringify(t.airplane)}\0${JSON.stringify(t.bus)}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(trainKey);
 
   return (
-    <section className="brochure-page page page-6">
+    <section
+      className="brochure-page page page-6"
+      data-fit-level={fitLevel || undefined}
+      data-ticket-count={mode === 'train' ? ticketCountOnPage : undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label={
+        chunks.length > 1
+          ? `Transport Information (Page ${safePageIndex + 1})`
+          : 'Transport Information'
+      }
+    >
       <div
         className="blob"
         style={{ width: 300, height: 300, background: 'rgba(27,20,100,0.1)', top: -50, right: -50 }}
@@ -1229,37 +1663,11 @@ export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner" style={{ gap: 14 }}>
+      <div className="page-inner" ref={pageInnerRef} style={{ gap: ticketCountOnPage > 2 ? 10 : 14 }}>
         <PageHeader logo={d.cover.logo} tag="Transport Information" />
 
-        {mode === 'train' && hasReturnCard && (
-          <div className="itin-card" style={{ padding: '18px 22px' }}>
-            {(t.dayRange || t.dayLabel) && (
-              <div className="day-badge-row">
-                {t.dayRange && <span className="big-day-num">{t.dayRange}</span>}
-                {t.dayLabel && <span className="day-label">{t.dayLabel}</span>}
-              </div>
-            )}
-            {t.journeyTitle && <h3 className="itin-title">{t.journeyTitle}</h3>}
-            {t.journeyPoints.length > 0 && (
-              <ul
-                className="itin-list"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '6px 18px',
-                }}
-              >
-                {t.journeyPoints.map((pt) => (
-                  <li key={pt.id}>{pt.text}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-
         <div className="section-head" style={{ marginBottom: 4 }}>
-          {mode !== 'airplane' && <div className="section-kicker">{kickerLabel}</div>}
+          {mode === 'bus' && <div className="section-kicker">Coach &amp; Bus Ticket</div>}
           <h2 className="section-title" style={{ fontSize: 34 }}>
             {d.transportHeading?.trim() || 'Transport Information'}
           </h2>
@@ -1274,19 +1682,15 @@ export function TrainPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         )}
 
         {mode === 'train' && (
-          <>
-            <TrainTicketCard leg={t.onward} journeyLabel="Onward Journey" />
-            <TrainTicketCard leg={t.returnLeg} journeyLabel="Return Journey" isReturn />
-          </>
-        )}
-
-        {t.confirmationText && (
-          <div className="train-confirm-banner">
-            <svg className="icon" viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="10" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <span>{t.confirmationText}</span>
+          <div className="ticket-list-stack">
+            {pageTickets.map((entry, idx) => (
+              <TrainTicketCard
+                key={entry.leg.id || `train-${safePageIndex}-${idx}`}
+                leg={entry.leg}
+                journeyLabel={entry.journeyLabel}
+                isReturn={entry.isReturn}
+              />
+            ))}
           </div>
         )}
 
@@ -1301,9 +1705,6 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
   const a = d.about ?? defaultAboutContactData();
   const validHighlights = (a.highlights || []).filter(
     (h) => h.title.trim().length > 0 || h.desc.trim().length > 0,
-  );
-  const validStats = (a.stats || []).filter(
-    (s) => s.value.trim().length > 0 || s.label.trim().length > 0,
   );
   const validPhotos = (a.photos || []).filter((p) => Boolean(p.img));
 
@@ -1380,8 +1781,16 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
     }
   };
 
+  const aboutKey = `${a.pageTag ?? ''}\0${a.headline ?? ''}\0${a.brandName ?? ''}\0${a.closingHeadline ?? ''}\0${a.closingTagline ?? ''}\0${a.closingCta ?? ''}\0${validHighlights.map((h) => `${h.title}:${h.desc}`).join('|')}\0${contactItems.map((c) => `${c.key}:${c.value}`).join('|')}\0${validPhotos.length}`;
+  const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(aboutKey);
+
   return (
-    <section className="brochure-page page page-about">
+    <section
+      className="brochure-page page page-about"
+      data-fit-level={fitLevel || undefined}
+      data-page-overflow={isOverflowing ? 'true' : undefined}
+      data-page-label="About Us & Contact"
+    >
       <div
         className="blob"
         style={{ width: 320, height: 320, background: 'rgba(212,175,55,0.16)', top: -60, right: -60 }}
@@ -1393,7 +1802,7 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
       <div className="grain-overlay" />
 
       <PageWatermark logo={d.cover.logo} />
-      <div className="page-inner">
+      <div className="page-inner" ref={pageInnerRef}>
         <PageHeader logo={d.cover.logo} tag={a.pageTag?.trim() || 'About Us & Contact'} />
 
         {/* Top Section – About Our Company */}
@@ -1415,17 +1824,6 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                       {h.title.trim() && <h4>{h.title.trim()}</h4>}
                       {h.desc.trim() && <p>{h.desc.trim()}</p>}
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {validStats.length > 0 && (
-              <div className="about-stats-row">
-                {validStats.map((s) => (
-                  <div key={s.id} className="about-stat-card">
-                    {s.value.trim() && <div className="about-stat-val">{s.value.trim()}</div>}
-                    {s.label.trim() && <div className="about-stat-lbl">{s.label.trim()}</div>}
                   </div>
                 ))}
               </div>
@@ -1513,6 +1911,7 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
 export type PageSpec = {
   page: string;
   dayIndex?: number;
+  trainPageIndex?: number;
 };
 
 /* Router for both live preview and PDF export */
@@ -1520,11 +1919,13 @@ export function BrochurePage({
   page,
   data,
   dayIndex = 0,
+  trainPageIndex = 0,
   pageNum,
 }: {
   page: string;
   data: BrochureData;
   dayIndex?: number;
+  trainPageIndex?: number;
   pageNum?: number;
 }) {
   switch (page) {
@@ -1546,7 +1947,13 @@ export function BrochurePage({
     case 'price':
       return <PricePage d={data} pageNum={pageNum ?? 4 + data.days.length} />;
     case 'train':
-      return <TrainPage d={data} pageNum={pageNum ?? 5 + data.days.length} />;
+      return (
+        <TrainPage
+          d={data}
+          trainPageIndex={trainPageIndex}
+          pageNum={pageNum ?? 5 + data.days.length + trainPageIndex}
+        />
+      );
     case 'gallery':
       return <GalleryPage d={data} pageNum={pageNum ?? 6 + data.days.length} />;
     case 'terms':
@@ -1570,7 +1977,12 @@ export function buildPageList(data: BrochureData): PageSpec[] {
   }
   if (isPageVisible(data, 'incl')) list.push({ page: 'incl' });
   if (isPageVisible(data, 'price')) list.push({ page: 'price' });
-  if (isPageVisible(data, 'train')) list.push({ page: 'train' });
+  if (isPageVisible(data, 'train')) {
+    const trainPages = getTrainPageCount(data);
+    for (let i = 0; i < trainPages; i++) {
+      list.push({ page: 'train', trainPageIndex: i });
+    }
+  }
   if (isPageVisible(data, 'gallery')) list.push({ page: 'gallery' });
   if (isPageVisible(data, 'terms')) list.push({ page: 'terms' });
   if (isPageVisible(data, 'payment')) list.push({ page: 'payment' });

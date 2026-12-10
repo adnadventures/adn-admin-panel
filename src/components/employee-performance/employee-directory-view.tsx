@@ -17,24 +17,12 @@ export function EmployeeDirectoryView({
 }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all");
-  const [departmentFilter, setDepartmentFilter] = useState("all");
-
-  const departments = useMemo(
-    () =>
-      Array.from(
-        new Set(employees.map((e) => e.department.trim()).filter(Boolean)),
-      ).sort((a, b) => a.localeCompare(b)),
-    [employees],
-  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLocaleLowerCase();
     return employees.filter((emp) => {
       if (statusFilter === "active" && emp.disabled) return false;
       if (statusFilter === "disabled" && !emp.disabled) return false;
-      if (departmentFilter !== "all" && emp.department.trim() !== departmentFilter) {
-        return false;
-      }
       if (!q) return true;
       return (
         emp.name.toLocaleLowerCase().includes(q) ||
@@ -44,13 +32,13 @@ export function EmployeeDirectoryView({
         emp.department.toLocaleLowerCase().includes(q)
       );
     });
-  }, [employees, search, statusFilter, departmentFilter]);
+  }, [employees, search, statusFilter]);
 
-  const hasFilters = Boolean(search.trim() || statusFilter !== "all" || departmentFilter !== "all");
+  const hasFilters = Boolean(search.trim() || statusFilter !== "all");
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(9rem,0.8fr))_auto] sm:items-end">
+      <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(9rem,0.8fr)_auto] sm:items-end">
         <div className="space-y-2">
           <Label htmlFor="emp-perf-search">Search employee</Label>
           <div className="relative">
@@ -78,22 +66,6 @@ export function EmployeeDirectoryView({
             <option value="disabled">Disabled</option>
           </select>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="emp-perf-dept">Department</Label>
-          <select
-            id="emp-perf-dept"
-            value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value)}
-            className="border-input bg-background h-10 w-full rounded-md border px-3 text-sm"
-          >
-            <option value="all">All departments</option>
-            {departments.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
-        </div>
         <Button
           type="button"
           variant="outline"
@@ -101,7 +73,6 @@ export function EmployeeDirectoryView({
           onClick={() => {
             setSearch("");
             setStatusFilter("all");
-            setDepartmentFilter("all");
           }}
         >
           <X className="mr-2 size-4" /> Clear

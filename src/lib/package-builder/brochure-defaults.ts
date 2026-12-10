@@ -133,6 +133,7 @@ export type BusDetails = {
 };
 
 export type TrainLegDetails = {
+  id?: string;
   routeTitle: string;
   description: string;
   trainNumber: string;
@@ -167,19 +168,14 @@ export type TrainDetails = {
   journeyPoints: TextItem[];
   onward: TrainLegDetails;
   returnLeg: TrainLegDetails;
-  confirmationText: string;
+  onwardTickets?: TrainLegDetails[];
+  returnTickets?: TrainLegDetails[];
 };
 
 export type AboutHighlightItem = {
   id: string;
   title: string;
   desc: string;
-};
-
-export type AboutStatItem = {
-  id: string;
-  value: string;
-  label: string;
 };
 
 export type AboutContactData = {
@@ -189,7 +185,6 @@ export type AboutContactData = {
   description: string;
   tagline: string;
   highlights: AboutHighlightItem[];
-  stats: AboutStatItem[];
   phone: string;
   showPhone: boolean;
   whatsapp: string;
@@ -309,40 +304,43 @@ export const defaultBusDetails = (): BusDetails => ({
   additionalInfo: '',
 });
 
-export const defaultTrainDetails = (): TrainDetails => ({
-  transportType: 'train',
-  airplane: defaultAirplaneDetails(),
-  bus: defaultBusDetails(),
-  dayRange: '',
-  dayLabel: '',
-  journeyTitle: '',
-  journeyPoints: [],
-  onward: {
-    routeTitle: '',
-    description: '',
-    trainNumber: '',
-    trainName: '',
-    departureStation: '',
-    departureTime: '',
-    trainClass: '',
-    ticketInfo: '',
-    boardingRoute: '',
-    includedLabel: '',
-  },
-  returnLeg: {
-    routeTitle: '',
-    description: '',
-    trainNumber: '',
-    trainName: '',
-    departureStation: '',
-    departureTime: '',
-    trainClass: '',
-    ticketInfo: '',
-    boardingRoute: '',
-    includedLabel: '',
-  },
-  confirmationText: '',
+export const createEmptyTrainLeg = (): TrainLegDetails => ({
+  id: uid(),
+  routeTitle: '',
+  description: '',
+  trainNumber: '',
+  trainName: '',
+  departureStation: '',
+  departureTime: '',
+  trainClass: '',
+  ticketInfo: '',
+  boardingRoute: '',
+  includedLabel: '',
 });
+
+export const getOnwardTickets = (t: TrainDetails): TrainLegDetails[] =>
+  Array.isArray(t.onwardTickets) ? t.onwardTickets : [t.onward];
+
+export const getReturnTickets = (t: TrainDetails): TrainLegDetails[] =>
+  Array.isArray(t.returnTickets) ? t.returnTickets : [t.returnLeg];
+
+export const defaultTrainDetails = (): TrainDetails => {
+  const onward = createEmptyTrainLeg();
+  const returnLeg = createEmptyTrainLeg();
+  return {
+    transportType: 'train',
+    airplane: defaultAirplaneDetails(),
+    bus: defaultBusDetails(),
+    dayRange: '',
+    dayLabel: '',
+    journeyTitle: '',
+    journeyPoints: [],
+    onward,
+    returnLeg,
+    onwardTickets: [{ ...onward, id: uid() }],
+    returnTickets: [{ ...returnLeg, id: uid() }],
+  };
+};
 
 export const defaultAboutContactData = (): AboutContactData => ({
   pageTag: 'About Us & Contact',
@@ -357,7 +355,6 @@ export const defaultAboutContactData = (): AboutContactData => ({
     { title: '24/7 Customer Support', desc: 'Dedicated assistance before, during, and after your trip.' },
     { title: 'Memorable Experiences', desc: 'Curated stays, scenic routes, and seamless transfers.' },
   ]),
-  stats: [],
   phone: '+91 80985 94364',
   showPhone: true,
   whatsapp: '+91 80985 94364',

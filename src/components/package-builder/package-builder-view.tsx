@@ -24,12 +24,15 @@ import {
   Layers,
 } from 'lucide-react';
 import {
+  createEmptyTrainLeg,
   defaultAboutContactData,
   defaultAirplaneDetails,
   defaultBusDetails,
   defaultData,
   defaultPageVisibility,
   defaultTrainDetails,
+  getOnwardTickets,
+  getReturnTickets,
   isPageVisible,
   PAGES,
   uid,
@@ -48,7 +51,7 @@ import {
   createBrochurePackage,
   updateBrochurePackage,
 } from '@/actions/brochure-packages';
-import { BrochurePage, buildPageList } from '@/components/package-builder/brochure-pages';
+import { BrochurePage, buildPageList, getTrainPageCount } from '@/components/package-builder/brochure-pages';
 import './brochure.css';
 import {
   Field,
@@ -122,16 +125,30 @@ const migrateSavedData = (saved: unknown): BrochureData => {
     exclusions: Array.isArray(next.exclusions) && next.exclusions.length ? next.exclusions : fresh.exclusions,
     priceRows: Array.isArray(next.priceRows) && next.priceRows.length ? next.priceRows : fresh.priceRows,
     priceNotes: Array.isArray(next.priceNotes) && next.priceNotes.length ? next.priceNotes : fresh.priceNotes,
-    train: {
-      ...defaultTrainDetails(),
-      ...(next.train || {}),
-      transportType: next.train?.transportType ?? 'train',
-      airplane: { ...defaultAirplaneDetails(), ...(next.train?.airplane || {}) },
-      bus: { ...defaultBusDetails(), ...(next.train?.bus || {}) },
-      journeyPoints: Array.isArray(next.train?.journeyPoints) ? next.train.journeyPoints : [],
-      onward: { ...defaultTrainDetails().onward, ...(next.train?.onward || {}) },
-      returnLeg: { ...defaultTrainDetails().returnLeg, ...(next.train?.returnLeg || {}) },
-    },
+    train: (() => {
+      const baseTrain = defaultTrainDetails();
+      const rawTrain = next.train;
+      const legacyOnward = { ...baseTrain.onward, ...(rawTrain?.onward || {}) };
+      const legacyReturn = { ...baseTrain.returnLeg, ...(rawTrain?.returnLeg || {}) };
+      const onwardTickets = Array.isArray(rawTrain?.onwardTickets)
+        ? rawTrain.onwardTickets.map((leg) => ({ ...createEmptyTrainLeg(), ...leg, id: leg.id || uid() }))
+        : [{ ...legacyOnward, id: legacyOnward.id || uid() }];
+      const returnTickets = Array.isArray(rawTrain?.returnTickets)
+        ? rawTrain.returnTickets.map((leg) => ({ ...createEmptyTrainLeg(), ...leg, id: leg.id || uid() }))
+        : [{ ...legacyReturn, id: legacyReturn.id || uid() }];
+      return {
+        ...baseTrain,
+        ...(rawTrain || {}),
+        transportType: rawTrain?.transportType ?? 'train',
+        airplane: { ...defaultAirplaneDetails(), ...(rawTrain?.airplane || {}) },
+        bus: { ...defaultBusDetails(), ...(rawTrain?.bus || {}) },
+        journeyPoints: Array.isArray(rawTrain?.journeyPoints) ? rawTrain.journeyPoints : [],
+        onward: onwardTickets[0] ?? legacyOnward,
+        returnLeg: returnTickets[0] ?? legacyReturn,
+        onwardTickets,
+        returnTickets,
+      };
+    })(),
     gallery: Array.isArray(next.gallery) && next.gallery.length ? next.gallery : fresh.gallery,
     terms: Array.isArray(next.terms) && next.terms.length ? next.terms : fresh.terms,
     paymentCharges: Array.isArray(next.paymentCharges) && next.paymentCharges.length ? next.paymentCharges : fresh.paymentCharges,
@@ -143,7 +160,6 @@ const migrateSavedData = (saved: unknown): BrochureData => {
       highlights: Array.isArray(next.about?.highlights)
         ? next.about.highlights
         : defaultAboutContactData().highlights,
-      stats: Array.isArray(next.about?.stats) ? next.about.stats : [],
       photos: Array.isArray(next.about?.photos) ? next.about.photos : [],
     },
     pageVisibility: {
@@ -168,6 +184,7 @@ export function PackageBuilderView({
   );
   const [active, setActive] = useState<PageKey>('cover');
   const [activeDay, setActiveDay] = useState<number>(0);
+  const [activeTrainPage, setActiveTrainPage] = useState<number>(0);
   const [generating, setGenerating] = useState<boolean>(false);
   const [pdfProgress, setPdfProgress] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
@@ -314,8 +331,23 @@ export function PackageBuilderView({
     }
   };
 
+  const getOverflowingPageLabels = () => {
+    if (!exportRef.current) return [];
+    const overflowEls = Array.from(
+      exportRef.current.querySelectorAll('[data-page-overflow="true"]'),
+    ) as HTMLElement[];
+    return overflowEls.map((el) => el.getAttribute('data-page-label') || 'A brochure page');
+  };
+
   const handleSavePackage = async () => {
     if (saving) return;
+    const overflowLabels = getOverflowingPageLabels();
+    if (overflowLabels.length > 0) {
+      toast.error(
+        `${overflowLabels.join(', ')} exceeds the readable single-page A4 capacity. Please shorten text or remove items before saving.`,
+      );
+      return;
+    }
     setSaving(true);
     try {
       const res =
@@ -347,6 +379,13 @@ export function PackageBuilderView({
 
   const generatePDF = async () => {
     if (!exportRef.current || generating) return;
+    const overflowLabels = getOverflowingPageLabels();
+    if (overflowLabels.length > 0) {
+      window.alert(
+        `${overflowLabels.join(', ')} exceeds the readable single-page A4 capacity even after automatic fitting. Please shorten text or remove items on that page before exporting PDF.`,
+      );
+      return;
+    }
     if (isPageVisible(data, 'price') && data.priceRows.length > MAX_READABLE_PRICE_ROWS) {
       window.alert(
         `Price Chart has ${data.priceRows.length} rows, which exceeds the readable single-page A4 limit (${MAX_READABLE_PRICE_ROWS} rows). Please reduce to ${MAX_READABLE_PRICE_ROWS} rows or fewer before exporting PDF.`,
@@ -398,6 +437,8 @@ export function PackageBuilderView({
           scrollY: 0,
           ignoreElements: (el) =>
             el.tagName !== 'HEAD' &&
+            el.tagName !== 'STYLE' &&
+            el.tagName !== 'LINK' &&
             !el.closest('head') &&
             el !== targetPage &&
             !targetPage.contains(el) &&
@@ -421,6 +462,7 @@ export function PackageBuilderView({
                 max-width: ${PAGE_WIDTH}px !important;
                 min-height: ${PAGE_HEIGHT}px !important;
                 max-height: ${PAGE_HEIGHT}px !important;
+                overflow: hidden !important;
                 transform: none !important;
                 margin: 0 !important;
                 box-shadow: none !important;
@@ -468,10 +510,14 @@ export function PackageBuilderView({
 
   const previewPage = active === 'days' ? 'day' : active;
   const pageList = buildPageList(data);
+  const trainPageCount = getTrainPageCount(data);
+  const safeTrainPage = Math.max(0, Math.min(activeTrainPage, trainPageCount - 1));
   const activePageVisible = isPageVisible(data, active);
-  const previewPageIndex = pageList.findIndex((p) =>
-    active === 'days' ? p.page === 'day' && (p.dayIndex ?? 0) === activeDay : p.page === previewPage,
-  );
+  const previewPageIndex = pageList.findIndex((p) => {
+    if (active === 'days') return p.page === 'day' && (p.dayIndex ?? 0) === activeDay;
+    if (active === 'train') return p.page === 'train' && (p.trainPageIndex ?? 0) === safeTrainPage;
+    return p.page === previewPage;
+  });
   const previewPageNum = previewPageIndex >= 0 ? previewPageIndex + 1 : 1;
   const enabledPageCount = PAGES.filter((p) => isPageVisible(data, p.key)).length;
 
@@ -669,6 +715,25 @@ export function PackageBuilderView({
             <div className="mb-2 text-center text-xs font-medium text-slate-500">
               Live Preview · Portrait A4 · 210 × 297 mm
             </div>
+            {active === 'train' && trainPageCount > 1 && activePageVisible && (
+              <div className="mb-3 flex flex-wrap items-center justify-center gap-1.5">
+                {Array.from({ length: trainPageCount }, (_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActiveTrainPage(idx)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      safeTrainPage === idx
+                        ? 'text-white shadow-sm'
+                        : 'bg-white text-slate-600 hover:bg-slate-100'
+                    }`}
+                    style={safeTrainPage === idx ? { background: GOLD } : {}}
+                  >
+                    Transport Page {idx + 1}
+                  </button>
+                ))}
+              </div>
+            )}
             {activePageVisible ? (
               <div
                 className="brochure-scale-wrap shadow-2xl"
@@ -678,6 +743,7 @@ export function PackageBuilderView({
                   page={previewPage}
                   data={data}
                   dayIndex={activeDay}
+                  trainPageIndex={safeTrainPage}
                   pageNum={previewPageNum}
                 />
               </div>
@@ -721,10 +787,11 @@ export function PackageBuilderView({
         <div ref={exportRef}>
           {pageList.map((p, i) => (
             <BrochurePage
-              key={`${p.page}-${p.dayIndex ?? 0}-${i}`}
+              key={`${p.page}-${p.dayIndex ?? 0}-${p.trainPageIndex ?? 0}-${i}`}
               page={p.page}
               data={data}
               dayIndex={p.dayIndex || 0}
+              trainPageIndex={p.trainPageIndex || 0}
               pageNum={i + 1}
             />
           ))}
@@ -1704,68 +1771,6 @@ function AboutEditor({
         )}
       </div>
 
-      {/* Optional Statistics */}
-      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            Statistics (Optional)
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              updateAbout((a) => {
-                a.stats.push({ id: uid(), value: '', label: '' });
-              })
-            }
-            className="flex items-center gap-1 text-xs font-semibold text-[#7A2E3A] hover:underline"
-          >
-            <Plus size={13} /> Add Statistic
-          </button>
-        </div>
-        {about.stats.length === 0 ? (
-          <p className="text-xs text-slate-400">
-            No statistics added. Section is hidden until you add values.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {about.stats.map((s, idx) => (
-              <div key={s.id} className="grid grid-cols-[100px_1fr_auto] items-center gap-2">
-                <TextInput
-                  value={s.value}
-                  placeholder="e.g. 500+"
-                  onChange={(e) =>
-                    updateAbout((a) => {
-                      a.stats[idx].value = e.target.value;
-                    })
-                  }
-                />
-                <TextInput
-                  value={s.label}
-                  placeholder="e.g. Happy Travellers"
-                  onChange={(e) =>
-                    updateAbout((a) => {
-                      a.stats[idx].label = e.target.value;
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateAbout((a) => {
-                      a.stats = a.stats.filter((item) => item.id !== s.id);
-                    })
-                  }
-                  className="text-slate-400 hover:text-red-500"
-                  title="Delete statistic"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
       {/* Contact Details */}
       <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
         <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
@@ -2106,15 +2111,30 @@ function TrainLegFields({
   title,
   leg,
   onFieldChange,
+  onRemove,
 }: {
   title: string;
   leg: TrainLegDetails;
   onFieldChange: (key: keyof TrainLegDetails, val: string) => void;
+  onRemove?: () => void;
 }) {
   return (
-    <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-      <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
-        {title}
+    <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+          {title}
+        </div>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50/80 px-2 py-0.5 text-[11px] font-medium text-red-600 transition hover:bg-red-100 hover:text-red-700"
+            title={`Remove ${title}`}
+          >
+            <Trash2 size={12} />
+            <span>Remove</span>
+          </button>
+        )}
       </div>
       <Field label="Route / Journey Title">
         <TextInput
@@ -2649,79 +2669,118 @@ function TrainEditor({
 
       {mode === 'train' && (
         <>
-          <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-            <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
-              Return Journey Information
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Field label="Day Range">
-                <TextInput
-                  placeholder="e.g. 08–09"
-                  value={train.dayRange}
-                  onChange={(e) => updateTrain((t) => { t.dayRange = e.target.value; })}
-                />
-              </Field>
-              <Field label="Day Label">
-                <TextInput
-                  placeholder="e.g. DAY 8 & 9"
-                  value={train.dayLabel}
-                  onChange={(e) => updateTrain((t) => { t.dayLabel = e.target.value; })}
-                />
-              </Field>
-            </div>
-            <Field label="Journey Title">
-              <TextInput
-                placeholder="e.g. Return to Chennai"
-                value={train.journeyTitle}
-                onChange={(e) => updateTrain((t) => { t.journeyTitle = e.target.value; })}
-              />
-            </Field>
-            <ListEditor
-              label="Journey Description Points"
-              items={train.journeyPoints}
-              onChange={(v) => updateTrain((t) => { t.journeyPoints = v; })}
-            />
-          </div>
+          {(() => {
+            const onwardList = getOnwardTickets(train);
+            const returnList = getReturnTickets(train);
+            return (
+              <>
+                <div className="mb-5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Onward Journey Tickets ({onwardList.length})
+                    </span>
+                  </div>
+                  {onwardList.length === 0 ? (
+                    <div className="mb-3 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-3 text-center text-xs text-slate-500">
+                      No onward journey tickets added.
+                    </div>
+                  ) : (
+                    onwardList.map((leg, idx) => (
+                      <TrainLegFields
+                        key={leg.id || `onward-${idx}`}
+                        title={onwardList.length > 1 ? `Onward Journey #${idx + 1}` : 'Onward Journey'}
+                        leg={leg}
+                        onFieldChange={(key, val) =>
+                          updateTrain((t) => {
+                            const list = getOnwardTickets(t).map((item, itemIdx) =>
+                              itemIdx === idx ? { ...item, [key]: val } : item,
+                            );
+                            t.onwardTickets = list;
+                            if (list[0]) t.onward = list[0];
+                          })
+                        }
+                        onRemove={() =>
+                          updateTrain((t) => {
+                            const list = getOnwardTickets(t).filter((_, itemIdx) => itemIdx !== idx);
+                            t.onwardTickets = list;
+                            t.onward = list[0] ?? createEmptyTrainLeg();
+                          })
+                        }
+                      />
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateTrain((t) => {
+                        const list = [...getOnwardTickets(t), createEmptyTrainLeg()];
+                        t.onwardTickets = list;
+                        if (list[0]) t.onward = list[0];
+                      })
+                    }
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-indigo-300 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100"
+                  >
+                    <Plus size={14} />
+                    <span>Add Onward Journey Ticket</span>
+                  </button>
+                </div>
 
-          <TrainLegFields
-            title="Onward Journey"
-            leg={train.onward}
-            onFieldChange={(key, val) =>
-              updateTrain((t) => {
-                t.onward[key] = val;
-              })
-            }
-          />
-
-          <TrainLegFields
-            title="Return Journey"
-            leg={train.returnLeg}
-            onFieldChange={(key, val) =>
-              updateTrain((t) => {
-                t.returnLeg[key] = val;
-              })
-            }
-          />
+                <div className="mb-5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Return Journey Tickets ({returnList.length})
+                    </span>
+                  </div>
+                  {returnList.length === 0 ? (
+                    <div className="mb-3 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-3 text-center text-xs text-slate-500">
+                      No return journey tickets added.
+                    </div>
+                  ) : (
+                    returnList.map((leg, idx) => (
+                      <TrainLegFields
+                        key={leg.id || `return-${idx}`}
+                        title={returnList.length > 1 ? `Return Journey #${idx + 1}` : 'Return Journey'}
+                        leg={leg}
+                        onFieldChange={(key, val) =>
+                          updateTrain((t) => {
+                            const list = getReturnTickets(t).map((item, itemIdx) =>
+                              itemIdx === idx ? { ...item, [key]: val } : item,
+                            );
+                            t.returnTickets = list;
+                            if (list[0]) t.returnLeg = list[0];
+                          })
+                        }
+                        onRemove={() =>
+                          updateTrain((t) => {
+                            const list = getReturnTickets(t).filter((_, itemIdx) => itemIdx !== idx);
+                            t.returnTickets = list;
+                            t.returnLeg = list[0] ?? createEmptyTrainLeg();
+                          })
+                        }
+                      />
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateTrain((t) => {
+                        const list = [...getReturnTickets(t), createEmptyTrainLeg()];
+                        t.returnTickets = list;
+                        if (list[0]) t.returnLeg = list[0];
+                      })
+                    }
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50/70 px-3 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
+                  >
+                    <Plus size={14} />
+                    <span>Add Return Journey Ticket</span>
+                  </button>
+                </div>
+              </>
+            );
+          })()}
         </>
       )}
 
-      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-        <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
-          Bottom Confirmation
-        </div>
-        <Field label="Confirmation Banner Text">
-          <TextArea
-            rows={2}
-            placeholder="e.g. Both onward and return tickets are INCLUDED in the package."
-            value={train.confirmationText}
-            onChange={(e) =>
-              updateTrain((t) => {
-                t.confirmationText = e.target.value;
-              })
-            }
-          />
-        </Field>
-      </div>
     </div>
   );
 }
