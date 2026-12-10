@@ -15,6 +15,7 @@ import {
   ScrollText,
   Settings,
   Target,
+  UserCheck,
   Users,
   Wallet,
   type LucideIcon,
@@ -37,6 +38,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/company-expenses": ReceiptText,
   "/analytics": BarChart3,
   "/targets": Target,
+  "/employee-performance": UserCheck,
   "/payslips": ScrollText,
   "/settings": Settings,
 };

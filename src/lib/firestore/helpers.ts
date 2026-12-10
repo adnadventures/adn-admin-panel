@@ -8,6 +8,7 @@ export const COL = {
   orderSources: "orderSources",
   customers: "customers",
   packages: "packages",
+  brochurePackages: "brochurePackages",
   bookings: "bookings",
   invoices: "invoices",
   transactions: "transactions",

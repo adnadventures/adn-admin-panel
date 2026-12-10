@@ -16,6 +16,7 @@ export const EMPLOYEE_MODULES = [
   "finance",
   "analytics",
   "targets",
+  "employee-performance",
   "payslips",
 ] as const;
 export type ModuleKey = (typeof EMPLOYEE_MODULES)[number];

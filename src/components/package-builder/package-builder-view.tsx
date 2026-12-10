@@ -45,10 +45,9 @@ import {
   type TransportType,
 } from '@/lib/package-builder/brochure-defaults';
 import {
-  createSavedPackage,
-  getSavedPackageById,
-  updateSavedPackage,
-} from '@/lib/package-builder/package-storage';
+  createBrochurePackage,
+  updateBrochurePackage,
+} from '@/actions/brochure-packages';
 import { BrochurePage, buildPageList } from '@/components/package-builder/brochure-pages';
 import './brochure.css';
 import {
@@ -157,19 +156,25 @@ const migrateSavedData = (saved: unknown): BrochureData => {
 export function PackageBuilderView({
   mode = 'create',
   packageId,
+  initialData,
 }: {
   mode?: 'create' | 'edit';
   packageId?: string;
+  initialData?: BrochureData;
 } = {}) {
   const router = useRouter();
-  const [data, setData] = useState<BrochureData>(defaultData);
+  const [data, setData] = useState<BrochureData>(() =>
+    mode === 'edit' && initialData ? migrateSavedData(initialData) : defaultData(),
+  );
   const [active, setActive] = useState<PageKey>('cover');
   const [activeDay, setActiveDay] = useState<number>(0);
   const [generating, setGenerating] = useState<boolean>(false);
   const [pdfProgress, setPdfProgress] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
-  const [loadingRecord, setLoadingRecord] = useState<boolean>(mode === 'edit');
-  const [notFoundError, setNotFoundError] = useState<string | null>(null);
+  const [loadingRecord, setLoadingRecord] = useState<boolean>(false);
+  const [notFoundError, setNotFoundError] = useState<string | null>(
+    mode === 'edit' && !initialData ? 'Saved package not found in Firestore.' : null,
+  );
   const [hydrated, setHydrated] = useState<boolean>(false);
   const [pagesMenuOpen, setPagesMenuOpen] = useState<boolean>(false);
   const draftKey =
@@ -199,12 +204,12 @@ export function PackageBuilderView({
     };
   }, [pagesMenuOpen]);
 
-  // Load saved package (or active per-mode draft) on mount
+  // Hydrate working draft across browser refreshes; Firestore initialData is the source of truth
   useEffect(() => {
     setHydrated(false);
     if (mode !== 'edit') {
       try {
-        const draftRaw = window.localStorage.getItem(draftKey);
+        const draftRaw = window.sessionStorage.getItem(draftKey);
         if (draftRaw) {
           setData(migrateSavedData(JSON.parse(draftRaw)));
         } else {
@@ -219,33 +224,33 @@ export function PackageBuilderView({
       return;
     }
 
-    setLoadingRecord(true);
-    setNotFoundError(null);
-    try {
-      const record = packageId ? getSavedPackageById(packageId) : null;
-      if (!record) {
-        setNotFoundError('Saved package not found. It may have been deleted.');
-      } else {
-        const draftRaw = window.localStorage.getItem(draftKey);
-        if (draftRaw) {
-          setData(migrateSavedData(JSON.parse(draftRaw)));
-        } else {
-          setData(migrateSavedData(record.data));
-        }
-      }
-    } catch (err) {
-      setNotFoundError(err instanceof Error ? err.message : 'Failed to load saved package.');
-    } finally {
+    if (!initialData) {
+      setNotFoundError('Saved package not found in Firestore. It may have been deleted.');
       setLoadingRecord(false);
       setHydrated(true);
+      return;
     }
-  }, [mode, packageId, draftKey]);
 
-  // Persist working draft across browser refreshes without affecting other packages
+    try {
+      const draftRaw = window.sessionStorage.getItem(draftKey);
+      if (draftRaw) {
+        setData(migrateSavedData(JSON.parse(draftRaw)));
+      } else {
+        setData(migrateSavedData(initialData));
+      }
+    } catch {
+      setData(migrateSavedData(initialData));
+    }
+    setLoadingRecord(false);
+    setNotFoundError(null);
+    setHydrated(true);
+  }, [mode, packageId, draftKey, initialData]);
+
+  // Persist working draft across browser refreshes in sessionStorage (Firestore is permanent store)
   useEffect(() => {
     if (!hydrated || loadingRecord || notFoundError) return;
     try {
-      window.localStorage.setItem(draftKey, JSON.stringify(data));
+      window.sessionStorage.setItem(draftKey, JSON.stringify(data));
     } catch {
       // ignore storage quota errors during live typing
     }
@@ -303,34 +308,38 @@ export function PackageBuilderView({
     setActive('cover');
     setActiveDay(0);
     try {
-      window.localStorage.removeItem(draftKey);
+      window.sessionStorage.removeItem(draftKey);
     } catch {
       // ignore
     }
   };
 
-  const handleSavePackage = () => {
+  const handleSavePackage = async () => {
     if (saving) return;
     setSaving(true);
     try {
-      if (mode === 'edit' && packageId) {
-        updateSavedPackage(packageId, data);
-        toast.success('Package updated');
-      } else {
-        createSavedPackage(data);
-        toast.success('Package created');
+      const res =
+        mode === 'edit' && packageId
+          ? await updateBrochurePackage(packageId, data)
+          : await createBrochurePackage(data);
+      if (!res.ok) {
+        toast.error(res.error);
+        setSaving(false);
+        return;
       }
+      toast.success(mode === 'edit' ? 'Package updated in Firestore' : 'Package saved to Firestore');
       try {
-        window.localStorage.removeItem(draftKey);
+        window.sessionStorage.removeItem(draftKey);
       } catch {
         // ignore
       }
       router.push('/package-builder');
+      router.refresh();
     } catch (err) {
       toast.error(
         err instanceof Error
           ? err.message
-          : 'Could not save package. Browser storage may be full or unavailable.',
+          : 'Could not save package to Firestore. Please try again.',
       );
       setSaving(false);
     }

@@ -24,6 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Company Expenses", href: "/company-expenses", roles: MGMT, module: "finance" },
   { label: "Analytics", href: "/analytics", roles: MGMT, module: "analytics" },
   { label: "Targets", href: "/targets", roles: [...MGMT, "employee"], module: "targets" },
+  { label: "Employee Performance", href: "/employee-performance", roles: [...MGMT, "employee"], module: "employee-performance" },
   { label: "Payslips", href: "/payslips", roles: [...MGMT, "employee"], module: "payslips" },
   { label: "Settings", href: "/settings", roles: ["admin"], module: null },
 ];
