@@ -525,7 +525,8 @@ export function DayPage({
   const activitiesList = (day.activities || []).filter((a) => a.text.trim().length > 0);
   const highlightsList = (day.highlights || []).filter((h) => h.text.trim().length > 0);
   const activitiesHeading = day.activitiesHeading?.trim() || 'Activities / Places';
-  const highlightsHeading = day.highlightsHeading?.trim() || `Day ${day.dayNumber} Highlights`;
+  const highlightsHeading = day.highlightsHeading ?? '';
+  const hasHighlightsHeading = highlightsHeading.trim().length > 0;
   const dayKey = `${title}\0${day.dayNumber}\0${day.title}\0${activitiesHeading}\0${highlightsHeading}\0${hasImgTop}\0${hasImgBottom}\0${activitiesList.map((a) => a.text).join('|')}\0${highlightsList.map((h) => h.text).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(dayKey);
 
@@ -603,17 +604,19 @@ export function DayPage({
           )}
 
           <div className="itin-card itin-card--highlights" data-autofit-card>
-            <div className="day-badge-row">
-              <span
-                className="day-label"
-                style={{
-                  color: isTeal ? '#0D9488' : '#BE185D',
-                  ...getCoverWordWrapStyle(highlightsHeading, 16),
-                }}
-              >
-                {highlightsHeading}
-              </span>
-            </div>
+            {hasHighlightsHeading && (
+              <div className="day-badge-row">
+                <span
+                  className="day-label"
+                  style={{
+                    color: isTeal ? '#0D9488' : '#BE185D',
+                    ...getCoverWordWrapStyle(highlightsHeading, 16),
+                  }}
+                >
+                  {highlightsHeading}
+                </span>
+              </div>
+            )}
             {highlightsList.length > 0 && (
               <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
                 {highlightsList.map((h) => (
