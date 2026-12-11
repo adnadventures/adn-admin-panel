@@ -24,6 +24,8 @@ type Props<T> = {
   pageSize?: number;
   bulkDelete?: {
     getId: (row: T) => string;
+    isRowSelectable?: (row: T) => boolean;
+    confirmDescription?: string;
     onDelete: (rows: T[]) => Promise<void>;
   };
 };
@@ -46,19 +48,32 @@ export function DataTable<T>({
         {
           id: "select",
           enableSorting: false,
-          header: ({ table: currentTable }) => (
-            <SelectionCheckbox
-              checked={currentTable.getIsAllPageRowsSelected()}
-              indeterminate={currentTable.getIsSomePageRowsSelected()}
-              onChange={currentTable.getToggleAllPageRowsSelectedHandler()}
-              label="Select all rows on this page"
-            />
-          ),
+          header: ({ table: currentTable }) => {
+            const selectableRows = currentTable
+              .getRowModel()
+              .rows
+              .filter((row) => row.getCanSelect());
+            const selectedSelectableRows = selectableRows.filter((row) => row.getIsSelected());
+            return (
+              <SelectionCheckbox
+                checked={selectableRows.length > 0 && selectedSelectableRows.length === selectableRows.length}
+                indeterminate={selectedSelectableRows.length > 0 && selectedSelectableRows.length < selectableRows.length}
+                onChange={(event) => {
+                  selectableRows.forEach((row) => row.toggleSelected(event.target.checked));
+                }}
+                label="Select all rows on this page"
+                disabled={selectableRows.length === 0}
+              />
+            );
+          },
           cell: ({ row }) => (
             <SelectionCheckbox
               checked={row.getIsSelected()}
               onChange={row.getToggleSelectedHandler()}
               label={`Select row ${row.id}`}
+              disabled={Boolean(
+                bulkDelete.isRowSelectable && !bulkDelete.isRowSelectable(row.original),
+              )}
             />
           ),
         },
@@ -70,7 +85,11 @@ export function DataTable<T>({
     data,
     columns: displayedColumns,
     getRowId: bulkDelete ? (row) => bulkDelete.getId(row) : undefined,
-    enableRowSelection: Boolean(bulkDelete),
+    enableRowSelection: bulkDelete
+      ? bulkDelete.isRowSelectable
+        ? (row) => bulkDelete.isRowSelectable!(row.original)
+        : true
+      : false,
     state: { sorting, globalFilter, rowSelection },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
@@ -241,7 +260,7 @@ export function DataTable<T>({
           open={confirmBulkDelete}
           onOpenChange={setConfirmBulkDelete}
           title={`Delete ${selectedRows.length} selected record${selectedRows.length === 1 ? "" : "s"}?`}
-          description="Each record will be checked against its existing deletion rules. Records that cannot be deleted will remain unchanged."
+          description={bulkDelete.confirmDescription ?? "Each record will be checked against its existing deletion rules. Records that cannot be deleted will remain unchanged."}
           confirmLabel="Delete selected"
           onConfirm={async () => {
             await bulkDelete.onDelete(selectedRows);

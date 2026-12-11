@@ -255,21 +255,32 @@ export async function setBookingStatus(id: string, status: BookingStatus): Promi
 }
 
 export async function deleteBooking(id: string): Promise<Result> {
-  const user = await requireModuleEditor("bookings", MANAGE);
-  const ref = adminDb.collection(COL.bookings).doc(id);
-  const snap = await ref.get();
-  const b = snap.data() as Raw | undefined;
-  if (!snap.exists || !b || b.isDeleted) return { ok: false, error: "Booking not found" };
-  if (b.memberCount > 0) {
-    return { ok: false, error: "This booking has members. Cancel the booking instead of deleting it." };
+  try {
+    const user = await requireModuleEditor("bookings", MANAGE);
+    const ref = adminDb.collection(COL.bookings).doc(id);
+
+    await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const b = snap.data() as Raw | undefined;
+      if (!snap.exists || !b || b.isDeleted) {
+        throw new UserError("Booking not found");
+      }
+      if (b.status !== "cancelled") {
+        throw new UserError("Only cancelled bookings can be deleted. Cancel the booking first.");
+      }
+
+      tx.update(ref, deleteMeta(user));
+      tx.set(
+        adminDb.collection(COL.auditLogs).doc(),
+        auditEntry(user, "booking.delete", "booking", id),
+      );
+    });
+
+    revalidatePath("/bookings");
+    revalidatePath(`/bookings/${id}`);
+    revalidatePath("/");
+    return { ok: true, id };
+  } catch (e) {
+    return fail(e);
   }
-
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(adminDb.collection(COL.auditLogs).doc(), auditEntry(user, "booking.delete", "booking", id));
-  await batch.commit();
-
-  revalidatePath("/bookings");
-  revalidatePath("/");
-  return { ok: true, id };
 }

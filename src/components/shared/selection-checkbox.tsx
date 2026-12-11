@@ -7,11 +7,13 @@ export function SelectionCheckbox({
   indeterminate = false,
   onChange,
   label,
+  disabled = false,
 }: {
   checked: boolean;
   indeterminate?: boolean;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
   label: string;
+  disabled?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
 
@@ -25,6 +27,7 @@ export function SelectionCheckbox({
       type="checkbox"
       checked={checked}
       onChange={onChange}
+      disabled={disabled}
       aria-label={label}
       className="size-4 accent-primary"
     />

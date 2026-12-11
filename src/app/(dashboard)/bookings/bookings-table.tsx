@@ -207,12 +207,14 @@ export function BookingsTable({
                 <DropdownMenuItem onClick={() => router.push(`/bookings/${row.original.id}/edit`)}>
                   <Pencil className="mr-2 size-4" /> Edit
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setDeleting(row.original)}
-                >
-                  <Trash2 className="mr-2 size-4" /> Delete
-                </DropdownMenuItem>
+                {row.original.status === "cancelled" && (
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onClick={() => setDeleting(row.original)}
+                  >
+                    <Trash2 className="mr-2 size-4" /> Delete
+                  </DropdownMenuItem>
+                )}
               </>
             )}
           </DropdownMenuContent>
@@ -301,6 +303,8 @@ export function BookingsTable({
             toolbar={addButton}
             bulkDelete={canManage ? {
               getId: (booking) => booking.id,
+              isRowSelectable: (booking) => booking.status === "cancelled",
+              confirmDescription: "Are you sure you want to permanently delete this cancelled booking?",
               onDelete: async (bookings) => {
                 const result = await runBulkDelete(bookings.map((booking) => booking.id), deleteBooking);
                 reportBulkDelete(result, "booking");
@@ -314,8 +318,8 @@ export function BookingsTable({
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete this booking?"
-        description={`"${deleting?.title ?? ""}" will be removed. Bookings with members can't be deleted; cancel them instead.`}
+        title="Delete cancelled booking?"
+        description="Are you sure you want to permanently delete this cancelled booking?"
         onConfirm={async () => {
           if (!deleting) return;
           const res = await deleteBooking(deleting.id);

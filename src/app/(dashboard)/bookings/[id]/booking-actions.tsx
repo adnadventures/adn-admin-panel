@@ -50,7 +50,7 @@ export function BookingActions({ booking }: { booking: Booking }) {
           <XCircle className="mr-2 size-4" /> Cancel booking
         </Button>
       )}
-      {booking.memberCount === 0 && (
+      {booking.status === "cancelled" && (
         <Button variant="destructive" onClick={() => setConfirm("delete")}>
           <Trash2 className="mr-2 size-4" /> Delete
         </Button>
@@ -71,8 +71,8 @@ export function BookingActions({ booking }: { booking: Booking }) {
       <ConfirmDialog
         open={confirm === "delete"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title="Delete this booking?"
-        description="It has no members, so it will simply be removed."
+        title="Delete cancelled booking?"
+        description="Are you sure you want to permanently delete this cancelled booking?"
         onConfirm={async () => {
           const res = await deleteBooking(booking.id);
           if (res.ok) { toast.success("Booking deleted"); router.replace("/bookings"); }
