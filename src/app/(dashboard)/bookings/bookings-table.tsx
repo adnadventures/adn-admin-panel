@@ -204,7 +204,7 @@ export function BookingsTable({
             </DropdownMenuItem>
             {canManage && (
               <>
-                <DropdownMenuItem onClick={() => router.push(`/bookings/${row.original.id}/edit`)}>
+                <DropdownMenuItem onClick={() => router.push(`/bookings/${row.original.id}/edit?from=list`)}>
                   <Pencil className="mr-2 size-4" /> Edit
                 </DropdownMenuItem>
                 {row.original.status === "cancelled" && (

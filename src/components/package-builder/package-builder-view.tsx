@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import jsPDF from 'jspdf';
@@ -47,6 +47,15 @@ import {
   type TrainLegDetails,
   type TransportType,
 } from '@/lib/package-builder/brochure-defaults';
+import {
+  ABOUT_PHOTO_SLOT_IDS,
+  MAX_ABOUT_PHOTO_BYTES,
+  emptySharedAboutPhotoState,
+  isAboutPhotoSlotId,
+  isSharedAboutPhotoState,
+  type SharedAboutPhotoState,
+  type AboutPhotoSlotId,
+} from '@/lib/package-builder/about-photo-slots';
 import {
   createBrochurePackage,
   updateBrochurePackage,
@@ -182,6 +191,11 @@ export function PackageBuilderView({
   const [data, setData] = useState<BrochureData>(() =>
     mode === 'edit' && initialData ? migrateSavedData(initialData) : defaultData(),
   );
+  const [sharedPhotoState, setSharedPhotoState] = useState<SharedAboutPhotoState>(
+    emptySharedAboutPhotoState(),
+  );
+  const [sharedPhotosLoaded, setSharedPhotosLoaded] = useState(false);
+  const [sharedPhotoSyncError, setSharedPhotoSyncError] = useState<string | null>(null);
   const [active, setActive] = useState<PageKey>('cover');
   const [activeDay, setActiveDay] = useState<number>(0);
   const [activeTrainPage, setActiveTrainPage] = useState<number>(0);
@@ -202,6 +216,52 @@ export function PackageBuilderView({
   const previewWrap = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
   const pagesMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const stream = new EventSource('/api/about-us-contact/photos/stream');
+    const handlePhotos = (event: Event) => {
+      try {
+        const state: unknown = JSON.parse((event as MessageEvent<string>).data);
+        if (!isSharedAboutPhotoState(state)) {
+          setSharedPhotoSyncError('The shared photo response was invalid.');
+          return;
+        }
+        setSharedPhotoState(state);
+        setSharedPhotosLoaded(true);
+        setSharedPhotoSyncError(null);
+      } catch {
+        setSharedPhotoSyncError('Could not read the shared photo update.');
+      }
+    };
+    const handleSyncError = (event: Event) => {
+      try {
+        const response = JSON.parse((event as MessageEvent<string>).data) as { error?: unknown };
+        setSharedPhotoSyncError(
+          typeof response.error === 'string'
+            ? response.error
+            : 'Could not synchronize shared photos.',
+        );
+      } catch {
+        setSharedPhotoSyncError('Could not synchronize shared photos.');
+      }
+    };
+
+    stream.addEventListener('photos', handlePhotos);
+    stream.addEventListener('sync-error', handleSyncError);
+    stream.onopen = () => setSharedPhotoSyncError(null);
+    stream.onerror = () => {
+      setSharedPhotoSyncError((current) => current || 'Live photo connection interrupted; reconnecting…');
+    };
+    return () => stream.close();
+  }, []);
+
+  const displayData = useMemo<BrochureData>(() => ({
+    ...data,
+    about: {
+      ...(data.about ?? defaultAboutContactData()),
+      photos: sharedPhotoState.photos,
+    },
+  }), [data, sharedPhotoState.photos]);
 
   useEffect(() => {
     if (!pagesMenuOpen) return;
@@ -392,9 +452,9 @@ export function PackageBuilderView({
       );
       return;
     }
-    if (isPageVisible(data, 'about') && (data.about?.photos?.length ?? 0) > 6) {
+    if (isPageVisible(data, 'about') && sharedPhotoState.photos.length > 6) {
       window.alert(
-        `About Us & Contact has ${data.about?.photos.length} images. Maximum 6 images allowed. Please remove extra images before exporting PDF.`,
+        `About Us & Contact has ${sharedPhotoState.photos.length} images. Maximum 6 images allowed. Please remove extra images before exporting PDF.`,
       );
       return;
     }
@@ -423,8 +483,9 @@ export function PackageBuilderView({
       for (let i = 0; i < pages.length; i++) {
         setPdfProgress(`${i + 1}/${pages.length}`);
         const targetPage = pages[i];
+        const isItineraryPage = targetPage.matches('.page-itin-a, .page-itin-b');
         const canvas = await html2canvas(targetPage, {
-          scale: 2,
+          scale: isItineraryPage ? 3 : 2,
           useCORS: true,
           logging: false,
           imageTimeout: 0,
@@ -491,11 +552,14 @@ export function PackageBuilderView({
             clonedDocument.head.appendChild(fixStyle);
           },
         });
-        const img = canvas.toDataURL('image/jpeg', 0.92);
+        const imageFormat: 'PNG' | 'JPEG' = isItineraryPage ? 'PNG' : 'JPEG';
+        const img = isItineraryPage
+          ? canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/jpeg', 0.92);
         canvas.width = 0;
         canvas.height = 0;
         if (i > 0) pdf.addPage('a4', 'portrait');
-        pdf.addImage(img, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        pdf.addImage(img, imageFormat, 0, 0, 210, 297, undefined, 'FAST');
         await new Promise((r) => setTimeout(r, 0));
       }
       const name = (data.cover.destination || 'package').toString().toLowerCase().replace(/\s+/g, '-');
@@ -702,6 +766,9 @@ export function PackageBuilderView({
             active={active}
             data={data}
             set={set}
+            sharedPhotoState={sharedPhotoState}
+            sharedPhotosLoaded={sharedPhotosLoaded}
+            sharedPhotoSyncError={sharedPhotoSyncError}
             activeDay={activeDay}
             setActiveDay={setActiveDay}
             addDay={addDay}
@@ -741,7 +808,7 @@ export function PackageBuilderView({
               >
                 <BrochurePage
                   page={previewPage}
-                  data={data}
+                  data={displayData}
                   dayIndex={activeDay}
                   trainPageIndex={safeTrainPage}
                   pageNum={previewPageNum}
@@ -789,7 +856,7 @@ export function PackageBuilderView({
             <BrochurePage
               key={`${p.page}-${p.dayIndex ?? 0}-${p.trainPageIndex ?? 0}-${i}`}
               page={p.page}
-              data={data}
+              data={displayData}
               dayIndex={p.dayIndex || 0}
               trainPageIndex={p.trainPageIndex || 0}
               pageNum={i + 1}
@@ -1016,6 +1083,9 @@ function Editor({
   active,
   data,
   set,
+  sharedPhotoState,
+  sharedPhotosLoaded,
+  sharedPhotoSyncError,
   activeDay,
   setActiveDay,
   addDay,
@@ -1024,6 +1094,9 @@ function Editor({
   active: PageKey;
   data: BrochureData;
   set: (fn: (draft: BrochureData) => void) => void;
+  sharedPhotoState: SharedAboutPhotoState;
+  sharedPhotosLoaded: boolean;
+  sharedPhotoSyncError: string | null;
   activeDay: number;
   setActiveDay: (i: number) => void;
   addDay: () => void;
@@ -1043,16 +1116,6 @@ function Editor({
             })
           }
         />
-        <Field label="Eyebrow Text">
-          <TextInput
-            value={c.eyebrow ?? 'Golden Hour Escape'}
-            onChange={(e) =>
-              set((d) => {
-                d.cover.eyebrow = e.target.value;
-              })
-            }
-          />
-        </Field>
         <Field label="Destination Name">
           <TextInput
             value={c.destination}
@@ -1573,8 +1636,14 @@ function Editor({
   if (active === 'about') {
     return (
       <AboutEditor
-        about={data.about ?? defaultAboutContactData()}
+        about={{
+          ...(data.about ?? defaultAboutContactData()),
+          photos: sharedPhotoState.photos,
+        }}
         set={set}
+        sharedPhotoState={sharedPhotoState}
+        sharedPhotosLoaded={sharedPhotosLoaded}
+        sharedPhotoSyncError={sharedPhotoSyncError}
       />
     );
   }
@@ -1585,14 +1654,27 @@ function Editor({
 function AboutEditor({
   about,
   set,
+  sharedPhotoState,
+  sharedPhotosLoaded,
+  sharedPhotoSyncError,
 }: {
   about: AboutContactData;
   set: (fn: (draft: BrochureData) => void) => void;
+  sharedPhotoState: SharedAboutPhotoState;
+  sharedPhotosLoaded: boolean;
+  sharedPhotoSyncError: string | null;
 }) {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const MAX_ABOUT_PHOTOS = 6;
+  const [retryingCleanup, setRetryingCleanup] = useState(false);
+  const maxAboutPhotos = ABOUT_PHOTO_SLOT_IDS.length;
+  const emptySlots = ABOUT_PHOTO_SLOT_IDS.filter(
+    (slotId) => sharedPhotoState.slots[slotId] === 'empty',
+  );
+  const isSlotUploading = (slotId: string) => (
+    isAboutPhotoSlotId(slotId) && sharedPhotoState.slots[slotId] === 'uploading'
+  );
 
   const updateAbout = (fn: (a: AboutContactData) => void) => {
     set((d) => {
@@ -1601,69 +1683,163 @@ function AboutEditor({
     });
   };
 
+  const readApiResponse = async (response: Response) => {
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error('The image server returned an invalid response.');
+    }
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('The image server returned an invalid response.');
+    }
+    const result = payload as { error?: unknown; cleanupPending?: unknown };
+    if (!response.ok) {
+      throw new Error(typeof result.error === 'string' ? result.error : 'Could not save the shared image.');
+    }
+    return result;
+  };
+
+  const uploadPhoto = async (
+    slotId: AboutPhotoSlotId,
+    operation: 'add' | 'replace',
+    file: File,
+  ) => {
+    const response = await fetch(`/api/about-us-contact/images/${slotId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': file.type,
+        'X-File-Name': encodeURIComponent(file.name),
+        'X-Image-Operation': operation,
+      },
+      body: file,
+    });
+    return readApiResponse(response);
+  };
+
   const handleAddPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
     setPhotoError(null);
 
-    const remaining = MAX_ABOUT_PHOTOS - about.photos.length;
-    if (remaining <= 0 || files.length > remaining) {
-      setPhotoError('Maximum 6 images allowed.');
-      toast.error('Maximum 6 images allowed.');
+    if (!sharedPhotosLoaded) {
+      setPhotoError('Shared image slots are still loading. Try again shortly.');
+      if (photoInputRef.current) photoInputRef.current.value = '';
+      return;
+    }
+    if (files.length > emptySlots.length) {
+      setPhotoError('Maximum 6 shared images allowed.');
+      toast.error('Maximum 6 shared images allowed.');
       if (photoInputRef.current) photoInputRef.current.value = '';
       return;
     }
 
     setUploading(true);
+    let addedCount = 0;
+    let cleanupPending = false;
     try {
-      const readAsDataUrl = (file: File) =>
-        new Promise<{ img: string; name: string }>((resolve, reject) => {
-          if (!file.type.startsWith('image/')) {
-            reject(new Error(`"${file.name}" is not a supported image file.`));
-            return;
-          }
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === 'string') {
-              resolve({ img: reader.result, name: file.name });
-            } else {
-              reject(new Error(`Failed to read "${file.name}".`));
-            }
-          };
-          reader.onerror = () => reject(new Error(`Failed to read "${file.name}".`));
-          reader.readAsDataURL(file);
-        });
-      const added = await Promise.all(files.map(readAsDataUrl));
-      updateAbout((a) => {
-        if (a.photos.length + added.length > MAX_ABOUT_PHOTOS) return;
-        added.forEach((item) => {
-          a.photos.push({ id: uid(), img: item.img, name: item.name });
-        });
-      });
+      for (const [index, file] of files.entries()) {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+          throw new Error(`"${file.name}" is not a supported JPG, PNG, or WebP image.`);
+        }
+        if (file.size === 0 || file.size > MAX_ABOUT_PHOTO_BYTES) {
+          throw new Error(`"${file.name}" must be no larger than 8 MB.`);
+        }
+        const result = await uploadPhoto(emptySlots[index], 'add', file);
+        cleanupPending ||= result.cleanupPending === true;
+        addedCount += 1;
+      }
+      if (cleanupPending) {
+        toast.warning('Photos were added, but old R2 cleanup is pending. Use Retry cleanup below.');
+      } else {
+        toast.success(`${addedCount} shared photo${addedCount === 1 ? '' : 's'} added to all brochures.`);
+      }
     } catch (err) {
-      setPhotoError(err instanceof Error ? err.message : 'Failed to upload image.');
+      const message = err instanceof Error ? err.message : 'Failed to upload image.';
+      const detail = addedCount > 0
+        ? `${addedCount} photo${addedCount === 1 ? '' : 's'} added; the next upload failed: ${message}`
+        : message;
+      setPhotoError(detail);
+      toast.error(detail);
     } finally {
       setUploading(false);
       if (photoInputRef.current) photoInputRef.current.value = '';
     }
   };
 
-  const replacePhoto = (photoId: string, file: File) => {
-    if (!file.type.startsWith('image/')) return;
+  const replacePhoto = async (photoId: string, file: File) => {
     setPhotoError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        updateAbout((a) => {
-          const target = a.photos.find((item) => item.id === photoId);
-          if (target) {
-            target.img = reader.result as string;
-            target.name = file.name;
-          }
-        });
+    if (!isAboutPhotoSlotId(photoId)) {
+      setPhotoError('This shared image slot is invalid.');
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      const message = 'Use a JPG, PNG, or WebP image.';
+      setPhotoError(message);
+      toast.error(message);
+      return;
+    }
+    if (file.size === 0 || file.size > MAX_ABOUT_PHOTO_BYTES) {
+      const message = 'Image must be no larger than 8 MB.';
+      setPhotoError(message);
+      toast.error(message);
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const result = await uploadPhoto(photoId, 'replace', file);
+      if (result.cleanupPending === true) {
+        toast.warning('The shared photo was replaced, but old R2 cleanup is pending.');
+      } else {
+        toast.success('Shared photo replaced across all brochures.');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to replace image.';
+      setPhotoError(message);
+      toast.error(message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removePhoto = async (photoId: string) => {
+    setPhotoError(null);
+    setUploading(true);
+    try {
+      const response = await fetch(`/api/about-us-contact/images/${photoId}`, { method: 'DELETE' });
+      const result = await readApiResponse(response);
+      if (result.cleanupPending === true) {
+        toast.warning('The photo was removed from all brochures, but R2 cleanup is pending.');
+      } else {
+        toast.success('Shared photo removed from all brochures.');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to remove image.';
+      setPhotoError(message);
+      toast.error(message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const retryPhotoCleanup = async () => {
+    setRetryingCleanup(true);
+    try {
+      const response = await fetch('/api/about-us-contact/photos/cleanup', { method: 'POST' });
+      const result = await readApiResponse(response);
+      if (result.cleanupPending === true) {
+        toast.warning('Some R2 objects could not be removed yet. Please retry later.');
+      } else {
+        toast.success('Pending R2 cleanup completed.');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not retry R2 cleanup.';
+      setPhotoError(message);
+      toast.error(message);
+    } finally {
+      setRetryingCleanup(false);
+    }
   };
 
   const contactRows: {
@@ -1826,19 +2002,22 @@ function AboutEditor({
       <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            Travel Photo Gallery ({about.photos.length} / {MAX_ABOUT_PHOTOS})
+            Shared Travel Photo Gallery ({about.photos.length} / {maxAboutPhotos})
           </span>
           <button
             type="button"
             onClick={() => {
-              if (about.photos.length >= MAX_ABOUT_PHOTOS) {
-                setPhotoError('Maximum 6 images allowed.');
-                toast.error('Maximum 6 images allowed.');
+              if (!sharedPhotosLoaded) {
+                setPhotoError('Shared image slots are still loading. Try again shortly.');
+                return;
+              }
+              if (emptySlots.length === 0) {
+                setPhotoError('All six shared image slots are filled or currently updating.');
                 return;
               }
               photoInputRef.current?.click();
             }}
-            disabled={uploading || about.photos.length >= MAX_ABOUT_PHOTOS}
+            disabled={uploading || !sharedPhotosLoaded || emptySlots.length === 0}
             className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
             style={{ background: GOLD }}
           >
@@ -1850,20 +2029,47 @@ function AboutEditor({
             accept="image/png,image/jpeg,image/webp,image/jpg"
             multiple
             hidden
-            disabled={about.photos.length >= MAX_ABOUT_PHOTOS}
+            disabled={uploading || !sharedPhotosLoaded || emptySlots.length === 0}
             onChange={handleAddPhotos}
           />
         </div>
-        {(photoError || about.photos.length >= MAX_ABOUT_PHOTOS) && (
+        <p className="mb-2 text-[11px] text-slate-500">
+          These six images are shared by every brochure package.
+        </p>
+        {!sharedPhotosLoaded && (
+          <p className="mb-2 text-xs text-slate-500">Loading shared photo slots…</p>
+        )}
+        {sharedPhotoSyncError && (
+          <p className="mb-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+            {sharedPhotoSyncError}
+          </p>
+        )}
+        {(photoError || emptySlots.length === 0) && (
           <div className="mb-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
-            {about.photos.length > MAX_ABOUT_PHOTOS
-              ? `Maximum 6 images allowed. This package has ${about.photos.length} images; please remove ${about.photos.length - MAX_ABOUT_PHOTOS} image(s).`
-              : photoError || 'Maximum 6 images allowed.'}
+            {photoError || 'Maximum 6 shared images allowed.'}
+          </div>
+        )}
+        {sharedPhotoState.cleanupPendingCount > 0 && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+            <span>
+              {sharedPhotoState.cleanupPendingCount} old R2 image
+              {sharedPhotoState.cleanupPendingCount === 1 ? '' : 's'} need cleanup.
+            </span>
+            <button
+              type="button"
+              onClick={retryPhotoCleanup}
+              disabled={retryingCleanup}
+              className="shrink-0 underline disabled:opacity-50"
+            >
+              {retryingCleanup ? 'Retrying…' : 'Retry cleanup'}
+            </button>
           </div>
         )}
         {about.photos.length === 0 ? (
           <p className="text-xs text-slate-400">
-            No photos uploaded. Empty photo slots are hidden automatically.
+            {ABOUT_PHOTO_SLOT_IDS.some((slotId) => sharedPhotoState.slots[slotId] === 'uploading')
+              ? 'A shared image slot is currently updating…'
+              : 'No shared photos uploaded. Empty photo slots are hidden automatically.'}
           </p>
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
@@ -1876,6 +2082,9 @@ function AboutEditor({
                     className="mb-2 h-24 w-full rounded object-cover"
                   />
                 )}
+                {isSlotUploading(p.id) && (
+                  <p className="mb-2 text-[10px] font-medium text-amber-700">Updating shared slot…</p>
+                )}
                 <div className="flex items-center justify-between gap-1">
                   <label className="cursor-pointer text-[11px] font-medium text-[#7A2E3A] hover:underline">
                     Replace
@@ -1883,22 +2092,19 @@ function AboutEditor({
                       type="file"
                       accept="image/png,image/jpeg,image/webp,image/jpg"
                       hidden
+                      disabled={uploading || isSlotUploading(p.id)}
                       onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (file) replacePhoto(p.id, file);
+                        if (file) void replacePhoto(p.id, file);
                         e.target.value = '';
                       }}
                     />
                   </label>
                   <button
                     type="button"
-                    onClick={() => {
-                      setPhotoError(null);
-                      updateAbout((a) => {
-                        a.photos = a.photos.filter((item) => item.id !== p.id);
-                      });
-                    }}
-                    className="text-slate-400 hover:text-red-500"
+                    onClick={() => void removePhoto(p.id)}
+                    disabled={uploading || isSlotUploading(p.id)}
+                    className="text-slate-400 hover:text-red-500 disabled:opacity-50"
                     title="Remove photo"
                   >
                     <Trash2 size={13} />

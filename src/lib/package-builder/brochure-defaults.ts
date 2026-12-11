@@ -16,7 +16,6 @@ export type CoverData = {
   logo: string | null;
   bgImage?: string | null;
   headerTag?: string;
-  eyebrow?: string;
   destination: string;
   subtitle?: string;
   nights: number | string;
@@ -397,7 +396,6 @@ export const defaultData = (): BrochureData => ({
     logo: null,
     bgImage: null,
     headerTag: 'Special Batch',
-    eyebrow: 'Golden Hour Escape',
     destination: 'VAGAMON',
     subtitle: 'GROUP TRIP',
     nights: 2,

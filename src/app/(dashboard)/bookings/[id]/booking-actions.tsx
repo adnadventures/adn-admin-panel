@@ -26,7 +26,7 @@ export function BookingActions({ booking }: { booking: Booking }) {
   return (
     <>
       {!finished && (
-        <Link href={`/bookings/${booking.id}/edit`} className={buttonVariants({ variant: "outline" })}>
+        <Link href={`/bookings/${booking.id}/edit?from=details`} className={buttonVariants({ variant: "outline" })}>
           <Pencil className="mr-2 size-4" /> Edit
         </Link>
       )}

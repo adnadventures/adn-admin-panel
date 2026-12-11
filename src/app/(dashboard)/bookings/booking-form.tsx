@@ -56,6 +56,7 @@ export function BookingForm({
   headerDescription,
   backHref,
   backLabel,
+  backUseHistory = true,
 }: {
   packages: TravelPackage[];
   booking: Booking | null;
@@ -66,6 +67,7 @@ export function BookingForm({
   headerDescription?: string;
   backHref?: string;
   backLabel?: string;
+  backUseHistory?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -223,6 +225,7 @@ export function BookingForm({
           description={headerDescription || (booking ? booking.bookingNo : "Set up the trip. You add members on the next screen.")}
           backHref={backHref || (booking ? `/bookings/${booking.id}` : "/bookings")}
           backLabel={backLabel || "Back to Bookings"}
+          useHistory={backUseHistory}
           hasUnsavedChanges={hasChanges}
           confirmTitle="Unsaved Booking Details"
           confirmMessage="You have entered booking details that haven't been saved yet. Leaving this page will discard your changes. Are you sure you want to go back?"

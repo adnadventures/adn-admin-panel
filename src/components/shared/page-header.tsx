@@ -10,6 +10,7 @@ export function PageHeader({
   confirmTitle,
   confirmMessage,
   backButton,
+  useHistory,
 }: {
   title: string;
   description?: string;
@@ -20,6 +21,7 @@ export function PageHeader({
   confirmTitle?: string;
   confirmMessage?: string;
   backButton?: React.ReactNode;
+  useHistory?: boolean;
 }) {
   return (
     <div className="mb-7 flex min-w-0 flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -34,6 +36,7 @@ export function PageHeader({
               hasUnsavedChanges={hasUnsavedChanges}
               confirmTitle={confirmTitle}
               confirmMessage={confirmMessage}
+              useHistory={useHistory}
             />
           </div>
         ) : null}

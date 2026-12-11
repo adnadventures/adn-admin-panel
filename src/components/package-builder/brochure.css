@@ -358,23 +358,6 @@
   align-items: center;
 }
 
-.brochure-page .cover-eyebrow {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--logo-gold-deep);
-  margin-bottom: 6px;
-  white-space: normal;
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
 .brochure-page .cover-title {
   width: 100%;
   max-width: 100%;
@@ -775,8 +758,14 @@
 
 .brochure-page .timeline-wrap {
   position: relative;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "activities photo-top"
+    "highlights photo-bottom";
+  align-content: start;
+  align-items: start;
   gap: 18px;
   flex: 1 1 auto;
   min-height: 0;
@@ -784,34 +773,20 @@
   margin-bottom: 16px;
 }
 
-.brochure-page .itin-cards-row {
-  position: relative;
-  z-index: 3;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-  align-items: stretch;
-  flex: 0 1 auto;
-  min-width: 0;
+.brochure-page .itin-card--activities {
+  grid-area: activities;
 }
 
-.brochure-page .itin-photos-row {
-  position: relative;
-  z-index: 3;
-  display: grid;
-  gap: 18px;
-  align-items: stretch;
-  flex: 1 1 auto;
-  min-height: 150px;
-  min-width: 0;
+.brochure-page .itin-card--highlights {
+  grid-area: highlights;
 }
 
-.brochure-page .itin-photos-row--two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.brochure-page .itin-photo-card--top {
+  grid-area: photo-top;
 }
 
-.brochure-page .itin-photos-row--one {
-  grid-template-columns: minmax(0, 1fr);
+.brochure-page .itin-photo-card--bottom {
+  grid-area: photo-bottom;
 }
 
 .brochure-page .timeline-curve {
@@ -840,6 +815,9 @@
 }
 
 .brochure-page .timeline-wrap--no-images {
+  grid-template-areas:
+    "activities ."
+    "highlights .";
   gap: 20px;
   margin-top: 4px;
   margin-bottom: 18px;
@@ -918,16 +896,17 @@
   overflow: hidden;
   position: relative;
   box-shadow: 0 18px 38px rgba(15, 23, 42, 0.12);
-  height: 100%;
-  min-height: 140px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
   min-width: 0;
+  align-self: center;
   background: #e2e8f0;
 }
 
 .brochure-page .itin-photo-card img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
   display: block;
 }
 
@@ -998,24 +977,6 @@
 
 .brochure-page .itin-list--teal li::before {
   background: var(--teal);
-}
-
-.brochure-page .photo-caption-pill {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  line-height: 1;
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(10px);
-  color: #FFFFFF;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 6px 12px;
-  border-radius: 999px;
 }
 
 /* =========================================
@@ -1787,7 +1748,6 @@
 .brochure-page .page-tag--light,
 .brochure-page .batch-price-pill,
 .brochure-page .itin-card,
-.brochure-page .photo-caption-pill,
 .brochure-page .terms-card,
 .brochure-page .cancel-card,
 .brochure-page .bank-card-layout {
@@ -1815,10 +1775,6 @@
 
 .brochure-page .bank-card-layout {
   background: rgba(255, 255, 255, 0.96);
-}
-
-.brochure-page .photo-caption-pill {
-  background: rgba(15, 23, 42, 0.85);
 }
 
 .brochure-page .page-inner {
@@ -2329,8 +2285,7 @@
 .brochure-page .about-closing-name,
 .brochure-page .about-closing-headline,
 .brochure-page .about-closing-sub,
-.brochure-page .about-closing-cta,
-.brochure-page .photo-caption-pill {
+.brochure-page .about-closing-cta {
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -2339,12 +2294,6 @@
 .brochure-page .charges-table {
   width: 100%;
   table-layout: fixed;
-}
-
-.brochure-page .photo-caption-pill {
-  max-width: calc(100% - 16px);
-  white-space: normal;
-  text-align: center;
 }
 
 .brochure-page .about-photo-collage {
@@ -2458,36 +2407,6 @@
 .brochure-page[data-fit-level="6"] .itin-card,
 .brochure-page[data-fit-level="7"] .itin-card,
 .brochure-page[data-fit-level="8"] .itin-card { padding: 10px 14px !important; min-height: 0 !important; }
-
-.brochure-page[data-fit-level="2"] .itin-cards-row,
-.brochure-page[data-fit-level="2"] .itin-photos-row { gap: 14px; }
-.brochure-page[data-fit-level="3"] .itin-cards-row,
-.brochure-page[data-fit-level="4"] .itin-cards-row,
-.brochure-page[data-fit-level="3"] .itin-photos-row,
-.brochure-page[data-fit-level="4"] .itin-photos-row { gap: 10px; }
-.brochure-page[data-fit-level="5"] .itin-cards-row,
-.brochure-page[data-fit-level="6"] .itin-cards-row,
-.brochure-page[data-fit-level="7"] .itin-cards-row,
-.brochure-page[data-fit-level="8"] .itin-cards-row,
-.brochure-page[data-fit-level="5"] .itin-photos-row,
-.brochure-page[data-fit-level="6"] .itin-photos-row,
-.brochure-page[data-fit-level="7"] .itin-photos-row,
-.brochure-page[data-fit-level="8"] .itin-photos-row { gap: 8px; }
-
-.brochure-page[data-fit-level="2"] .itin-photos-row,
-.brochure-page[data-fit-level="2"] .itin-photo-card { min-height: 120px; }
-.brochure-page[data-fit-level="3"] .itin-photos-row,
-.brochure-page[data-fit-level="4"] .itin-photos-row,
-.brochure-page[data-fit-level="3"] .itin-photo-card,
-.brochure-page[data-fit-level="4"] .itin-photo-card { min-height: 95px; }
-.brochure-page[data-fit-level="5"] .itin-photos-row,
-.brochure-page[data-fit-level="6"] .itin-photos-row,
-.brochure-page[data-fit-level="7"] .itin-photos-row,
-.brochure-page[data-fit-level="8"] .itin-photos-row,
-.brochure-page[data-fit-level="5"] .itin-photo-card,
-.brochure-page[data-fit-level="6"] .itin-photo-card,
-.brochure-page[data-fit-level="7"] .itin-photo-card,
-.brochure-page[data-fit-level="8"] .itin-photo-card { min-height: 75px; }
 
 .brochure-page[data-fit-level="2"] .itin-list { font-size: 13.5px !important; gap: 6px !important; line-height: 1.4 !important; }
 .brochure-page[data-fit-level="3"] .itin-list { font-size: 12.5px !important; gap: 5px !important; line-height: 1.35 !important; }
@@ -2660,13 +2579,6 @@
 .brochure-page[data-fit-level="6"] .masonry-collage,
 .brochure-page[data-fit-level="7"] .masonry-collage,
 .brochure-page[data-fit-level="8"] .masonry-collage { gap: 7px !important; margin-top: 4px; }
-.brochure-page[data-fit-level="3"] .photo-caption-pill,
-.brochure-page[data-fit-level="4"] .photo-caption-pill { font-size: 9.5px; padding: 3px 8px; }
-.brochure-page[data-fit-level="5"] .photo-caption-pill,
-.brochure-page[data-fit-level="6"] .photo-caption-pill,
-.brochure-page[data-fit-level="7"] .photo-caption-pill,
-.brochure-page[data-fit-level="8"] .photo-caption-pill { font-size: 8.5px; padding: 2px 6px; line-height: 1.2; }
-
 /* Price Chart table cell compaction at high fit levels */
 .brochure-page[data-fit-level="3"] .charges-table th,
 .brochure-page[data-fit-level="3"] .charges-table td,

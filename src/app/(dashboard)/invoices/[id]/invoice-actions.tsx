@@ -43,13 +43,7 @@ export function InvoiceActions({
     <>
       {showControls && <div className="flex flex-wrap gap-2">
         <Link
-          href={
-            invoice.isStranger
-              ? "/invoices/strangers"
-              : canManage
-                ? `/invoices/${invoice.id}/edit`
-                : "/invoices"
-          }
+          href="/invoices"
           className={buttonVariants({ variant: "outline" })}
         >
           <ArrowLeft className="mr-2 size-4" /> Back

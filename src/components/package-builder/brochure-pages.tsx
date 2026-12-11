@@ -113,13 +113,13 @@ const ImgOrPlaceholder = ({
 
 /* ============ PAGE 1: COVER ============ */
 const COVER_FIT_STEPS = [
-  { fontScale: 1.0, headerMb: 20, heroMt: 34, eyebrowMb: 12, subtitleMt: 14, durationMt: 18, pillsMt: 24, pillsGap: 14, featureH: 235, panelPad: 18 },
-  { fontScale: 0.94, headerMb: 14, heroMt: 20, eyebrowMb: 8, subtitleMt: 10, durationMt: 12, pillsMt: 16, pillsGap: 10, featureH: 222, panelPad: 14 },
-  { fontScale: 0.86, headerMb: 10, heroMt: 12, eyebrowMb: 6, subtitleMt: 8, durationMt: 10, pillsMt: 12, pillsGap: 8, featureH: 204, panelPad: 12 },
-  { fontScale: 0.78, headerMb: 8, heroMt: 8, eyebrowMb: 4, subtitleMt: 6, durationMt: 7, pillsMt: 10, pillsGap: 6, featureH: 185, panelPad: 10 },
-  { fontScale: 0.70, headerMb: 6, heroMt: 6, eyebrowMb: 3, subtitleMt: 4, durationMt: 5, pillsMt: 8, pillsGap: 5, featureH: 165, panelPad: 10 },
-  { fontScale: 0.62, headerMb: 4, heroMt: 4, eyebrowMb: 2, subtitleMt: 3, durationMt: 4, pillsMt: 6, pillsGap: 4, featureH: 145, panelPad: 8 },
-  { fontScale: 0.56, headerMb: 4, heroMt: 2, eyebrowMb: 2, subtitleMt: 2, durationMt: 2, pillsMt: 4, pillsGap: 4, featureH: 130, panelPad: 8 },
+  { fontScale: 1.0, headerMb: 20, heroMt: 34, subtitleMt: 14, durationMt: 18, pillsMt: 24, pillsGap: 14, featureH: 235, panelPad: 18 },
+  { fontScale: 0.94, headerMb: 14, heroMt: 20, subtitleMt: 10, durationMt: 12, pillsMt: 16, pillsGap: 10, featureH: 222, panelPad: 14 },
+  { fontScale: 0.86, headerMb: 10, heroMt: 12, subtitleMt: 8, durationMt: 10, pillsMt: 12, pillsGap: 8, featureH: 204, panelPad: 12 },
+  { fontScale: 0.78, headerMb: 8, heroMt: 8, subtitleMt: 6, durationMt: 7, pillsMt: 10, pillsGap: 6, featureH: 185, panelPad: 10 },
+  { fontScale: 0.70, headerMb: 6, heroMt: 6, subtitleMt: 4, durationMt: 5, pillsMt: 8, pillsGap: 5, featureH: 165, panelPad: 10 },
+  { fontScale: 0.62, headerMb: 4, heroMt: 4, subtitleMt: 3, durationMt: 4, pillsMt: 6, pillsGap: 4, featureH: 145, panelPad: 8 },
+  { fontScale: 0.56, headerMb: 4, heroMt: 2, subtitleMt: 2, durationMt: 2, pillsMt: 4, pillsGap: 4, featureH: 130, panelPad: 8 },
 ] as const;
 
 function maxWordLength(text: string): number {
@@ -138,14 +138,14 @@ function getCoverWordWrapStyle(text: string, threshold = 12): React.CSSPropertie
 
 export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
-  const eyebrowText = c.eyebrow || 'Golden Hour Escape';
   const destText = (c.destination || 'KASHMIR').toUpperCase();
-  const subtitleText = c.subtitle || 'GROUP TRIP';
+  const subtitleText = c.subtitle ?? '';
+  const hasSubtitle = subtitleText.trim().length > 0;
   const durationLabel = `${c.nights} NIGHTS / ${c.days} DAYS`;
   const taglineText = c.tagline || 'Explore With ADN';
   const seatsText = c.seatsLabel || 'Limited Seats Available!';
 
-  const coverKey = `${eyebrowText}\0${destText}\0${subtitleText}\0${durationLabel}\0${taglineText}\0${seatsText}\0${c.headerTag ?? ''}`;
+  const coverKey = `${destText}\0${subtitleText}\0${durationLabel}\0${taglineText}\0${seatsText}\0${c.headerTag ?? ''}`;
 
   const [fitState, setFitState] = React.useState<{
     key: string;
@@ -203,12 +203,6 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
 
   const stepCfg = COVER_FIT_STEPS[activeStep] ?? COVER_FIT_STEPS[0];
   const scale = stepCfg.fontScale;
-
-  const eyebrowLen = eyebrowText.length;
-  const baseEyebrowSize = eyebrowLen <= 40 ? 14 : eyebrowLen <= 75 ? 12.5 : 11;
-  const eyebrowFontSize = Math.max(10, Math.round(baseEyebrowSize * scale * 10) / 10);
-  const eyebrowLetterSpacing =
-    eyebrowLen <= 35 && activeStep === 0 ? '0.24em' : eyebrowLen <= 65 ? '0.12em' : '0.05em';
 
   const destLen = destText.length;
   const destMaxWord = maxWordLength(destText);
@@ -291,17 +285,6 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
           ref={heroRef}
           style={activeStep > 0 ? { marginTop: stepCfg.heroMt } : undefined}
         >
-          <div
-            className="cover-eyebrow"
-            style={{
-              fontSize: eyebrowFontSize,
-              letterSpacing: eyebrowLetterSpacing,
-              marginBottom: stepCfg.eyebrowMb,
-              ...getCoverWordWrapStyle(eyebrowText, 12),
-            }}
-          >
-            {eyebrowText}
-          </div>
           <h1
             className="cover-title"
             style={{
@@ -313,22 +296,24 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
           >
             {destText}
           </h1>
-          <div
-            className="cover-subtitle"
-            style={{
-              fontSize: subtitleFontSize,
-              letterSpacing: subtitleLetterSpacing,
-              marginTop: stepCfg.subtitleMt,
-              ...getCoverWordWrapStyle(subtitleText, 12),
-            }}
-          >
-            {subtitleText}
-          </div>
+          {hasSubtitle && (
+            <div
+              className="cover-subtitle"
+              style={{
+                fontSize: subtitleFontSize,
+                letterSpacing: subtitleLetterSpacing,
+                marginTop: stepCfg.subtitleMt,
+                ...getCoverWordWrapStyle(subtitleText, 12),
+              }}
+            >
+              {subtitleText}
+            </div>
+          )}
           <div
             className="cover-duration"
             style={{
               fontSize: durationFontSize,
-              marginTop: stepCfg.durationMt,
+              marginTop: hasSubtitle ? stepCfg.durationMt : stepCfg.subtitleMt,
               ...getCoverWordWrapStyle(durationLabel, 14),
             }}
           >
@@ -584,81 +569,65 @@ export function DayPage({
         </div>
 
         <div className={`timeline-wrap ${hasNoImages ? 'timeline-wrap--no-images' : ''}`}>
-          {/* TOP SECTION: Two Content Cards Side-by-Side */}
-          <div className="itin-cards-row">
-            {/* Left Card: Day-wise Itinerary (Activities / Places) */}
-            <div className="itin-card" data-autofit-card>
-              <div className="day-badge-row">
-                <span className={`big-day-num ${isTeal ? 'big-day-num--teal' : ''}`}>{numStr}</span>
-              </div>
-              <h3 className="itin-title" style={getCoverWordWrapStyle(day.title || '', 16)}>
-                {day.title}
-              </h3>
-              <div
-                className="itin-card-subheading"
-                style={{
-                  color: isTeal ? '#0D9488' : '#BE185D',
-                  ...getCoverWordWrapStyle(activitiesHeading, 16),
-                }}
-              >
-                {activitiesHeading}
-              </div>
-              {activitiesList.length > 0 && (
-                <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
-                  {activitiesList.map((a) => (
-                    <li key={a.id} style={getCoverWordWrapStyle(a.text, 16)}>
-                      {a.text}
-                    </li>
-                  ))}
-                </ul>
-              )}
+          <div className="itin-card itin-card--activities" data-autofit-card>
+            <div className="day-badge-row">
+              <span className={`big-day-num ${isTeal ? 'big-day-num--teal' : ''}`}>{numStr}</span>
             </div>
-
-            {/* Right Card: Day Highlights */}
-            <div className="itin-card" data-autofit-card>
-              <div className="day-badge-row">
-                <span
-                  className="day-label"
-                  style={{
-                    color: isTeal ? '#0D9488' : '#BE185D',
-                    ...getCoverWordWrapStyle(highlightsHeading, 16),
-                  }}
-                >
-                  {highlightsHeading}
-                </span>
-              </div>
-              {highlightsList.length > 0 && (
-                <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
-                  {highlightsList.map((h) => (
-                    <li key={h.id} style={getCoverWordWrapStyle(h.text, 16)}>
-                      {h.text}
-                    </li>
-                  ))}
-                </ul>
-              )}
+            <h3 className="itin-title" style={getCoverWordWrapStyle(day.title || '', 16)}>
+              {day.title}
+            </h3>
+            <div
+              className="itin-card-subheading"
+              style={{
+                color: isTeal ? '#0D9488' : '#BE185D',
+                ...getCoverWordWrapStyle(activitiesHeading, 16),
+              }}
+            >
+              {activitiesHeading}
             </div>
+            {activitiesList.length > 0 && (
+              <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
+                {activitiesList.map((a) => (
+                  <li key={a.id} style={getCoverWordWrapStyle(a.text, 16)}>
+                    {a.text}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
-          {/* BOTTOM SECTION: Two Images Side-by-Side (only when uploaded) */}
-          {(hasImgTop || hasImgBottom) && (
-            <div
-              className={`itin-photos-row ${
-                hasImgTop && hasImgBottom ? 'itin-photos-row--two' : 'itin-photos-row--one'
-              }`}
-            >
-              {hasImgTop && (
-                <div className="itin-photo-card">
-                  <img src={day.imgTop!} alt={day.title} crossOrigin="anonymous" />
-                  <span className="photo-caption-pill">Day {day.dayNumber} • Highlight</span>
-                </div>
-              )}
+          {hasImgTop && (
+            <div className="itin-photo-card itin-photo-card--top">
+              <img src={day.imgTop!} alt={day.title} crossOrigin="anonymous" />
+            </div>
+          )}
 
-              {hasImgBottom && (
-                <div className="itin-photo-card">
-                  <img src={day.imgBottom!} alt={`${day.title} view`} crossOrigin="anonymous" />
-                  <span className="photo-caption-pill">{d.cover.destination} • Scenic View</span>
-                </div>
-              )}
+          <div className="itin-card itin-card--highlights" data-autofit-card>
+            <div className="day-badge-row">
+              <span
+                className="day-label"
+                style={{
+                  color: isTeal ? '#0D9488' : '#BE185D',
+                  ...getCoverWordWrapStyle(highlightsHeading, 16),
+                }}
+              >
+                {highlightsHeading}
+              </span>
+            </div>
+            {highlightsList.length > 0 && (
+              <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
+                {highlightsList.map((h) => (
+                  <li key={h.id} style={getCoverWordWrapStyle(h.text, 16)}>
+                    {h.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {hasImgBottom && (
+            <div className="itin-photo-card itin-photo-card--bottom">
+              <img src={day.imgBottom!} alt={`${day.title} view`} crossOrigin="anonymous" />
             </div>
           )}
         </div>
@@ -957,7 +926,6 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
               style={{ height: itemHeight }}
             >
               <ImgOrPlaceholder src={g.img} alt={g.name || `Traveller ${idx + 1}`} />
-              {g.name && <span className="photo-caption-pill">{g.name}</span>}
             </div>
           ))}
         </div>

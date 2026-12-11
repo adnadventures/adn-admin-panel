@@ -22,6 +22,7 @@ export interface PageBackButtonProps {
   confirmTitle?: string;
   confirmMessage?: string;
   className?: string;
+  useHistory?: boolean;
 }
 
 export function PageBackButton({
@@ -31,13 +32,14 @@ export function PageBackButton({
   confirmTitle = "Unsaved Changes",
   confirmMessage = "You have unsaved changes. Leaving will discard the details you entered. Are you sure you want to go back?",
   className = "",
+  useHistory = true,
 }: PageBackButtonProps) {
   const router = useRouter();
   const hasInternalHistory = useHasInternalHistory();
   const [showConfirm, setShowConfirm] = React.useState(false);
 
   const navigateBack = () => {
-    if (hasInternalHistory) router.back();
+    if (useHistory && hasInternalHistory) router.back();
     else router.push(href);
   };
 

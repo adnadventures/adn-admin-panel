@@ -50,6 +50,28 @@ S3 API endpoint and cannot be used as the image URL. The public domain preserves
 the existing behavior where package images can be displayed from their saved
 URLs. Never expose the R2 access key or secret in a `NEXT_PUBLIC_` variable.
 
+## Shared About Us & Contact photos
+
+The six About Us & Contact photos are shared by every brochure and are stored
+in the single Firestore document `aboutUsContactPhotos/shared`. Image files use
+the `about-us-contact/shared/` prefix in the package image bucket. The editor
+uses authenticated server routes and a Firestore snapshot stream; legacy
+package-level About photos are preserved in saved records but are not rendered
+as the shared gallery.
+
+Configure these server-only variables for the package image bucket:
+
+```env
+R2_PACKAGE_BUCKET_NAME=
+R2_PACKAGE_ACCESS_KEY_ID=
+R2_PACKAGE_SECRET_ACCESS_KEY=
+R2_PACKAGE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+```
+
+`R2_PACKAGE_ENDPOINT` may include the bucket path; the server normalizes it to
+the account endpoint before making S3-compatible requests. Do not expose these
+credentials to browser code.
+
 Invoice attachments, expense receipts, and booking-member Aadhaar images use a
 **private** R2 bucket. Set a bucket-scoped
 R2 API token with object read/write permission for that bucket in server-only
