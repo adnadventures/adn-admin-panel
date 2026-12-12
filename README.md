@@ -30,6 +30,44 @@ dashboard to see refreshed progress. For a celebration, choose a target value
 at or below the current actual value for its period. Targets are tenant-wide
 because this application currently represents a single business.
 
+# Firebase local configuration
+
+Next.js reads local environment variables from `.env.local` in the repository
+root. The Firebase CLI project in `.firebaserc` does not automatically configure
+the app's runtime environment. Set the Firebase web app values from the Firebase
+console for `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`,
+`NEXT_PUBLIC_FIREBASE_PROJECT_ID`, and `NEXT_PUBLIC_FIREBASE_APP_ID`.
+
+Firebase Admin uses either Google Application Default Credentials (for example,
+`gcloud auth application-default login` locally or the runtime identity in
+deployment) or all three service-account variables:
+`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`.
+When using a service-account key in `.env.local`, encode its line breaks as
+`\n`. Keep the private key server-side and never commit `.env.local` or expose
+the key through a `NEXT_PUBLIC_` variable.
+
+### GitHub Codespaces (without `.env.local`)
+
+Add these as **Codespaces secrets** under the repository's **Settings → Secrets
+and variables → Codespaces** (not Actions secrets), and grant the repository
+access:
+
+- `NEXT_PUBLIC_FIREBASE_API_KEY`
+- `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
+- `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
+- `NEXT_PUBLIC_FIREBASE_APP_ID`
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_CLIENT_EMAIL`
+- `FIREBASE_PRIVATE_KEY`
+
+Get the first four values from the Firebase Console under **Project settings →
+General → Your apps**. The project ID should match the Firebase project selected
+in `.firebaserc`. Get the Admin service-account values from the service account
+you use for this app; the private key must remain server-side. Rebuild the
+Codespace after adding or changing secrets so they are injected into the
+environment, then restart `npm run dev`. These environment variables are read
+directly by Next.js, so no `.env.local` file is needed.
+
 # R2 package image storage
 
 Package image uploads use Cloudflare R2's S3-compatible API. Set these server-side
