@@ -110,7 +110,6 @@ export function PackageBuilderList({
                 <th className="px-4 py-3 font-medium">Package Name</th>
                 <th className="px-4 py-3 font-medium">Destination</th>
                 <th className="px-4 py-3 font-medium">Duration</th>
-                <th className="px-4 py-3 text-right font-medium">Package Price</th>
                 <th className="px-4 py-3 font-medium">Last Updated</th>
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
               </tr>
@@ -128,7 +127,6 @@ export function PackageBuilderList({
                   </td>
                   <td className="px-4 py-3">{pkg.destination || '—'}</td>
                   <td className="px-4 py-3">{pkg.duration || '—'}</td>
-                  <td className="px-4 py-3 text-right font-medium">{pkg.basePrice || '—'}</td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {formatUpdatedAt(pkg.updatedAt || pkg.createdAt)}
                   </td>

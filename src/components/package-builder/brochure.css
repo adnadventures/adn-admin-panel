@@ -823,9 +823,27 @@
   margin-bottom: 18px;
 }
 
+.brochure-page .timeline-wrap--no-highlights {
+  grid-template-areas:
+    "activities photo-top"
+    "activities photo-bottom";
+  align-items: stretch;
+}
+
+.brochure-page .timeline-wrap--no-images.timeline-wrap--no-highlights {
+  grid-template-areas: "activities .";
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.brochure-page .timeline-wrap--no-highlights .itin-card--activities {
+  height: 100%;
+  align-self: stretch;
+  justify-content: flex-start;
+}
+
 .brochure-page .timeline-wrap--no-images .itin-card {
-  min-height: 0;
-  height: auto;
+  min-height: 340px;
+  height: 340px;
   padding: 24px 28px;
   justify-content: flex-start;
   gap: 6px;
@@ -883,8 +901,8 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  height: auto;
-  min-height: 0;
+  height: 340px;
+  min-height: 340px;
   min-width: 0;
   border: 1px solid rgba(212, 175, 55, 0.28);
   overflow-wrap: anywhere;
@@ -896,17 +914,21 @@
   overflow: hidden;
   position: relative;
   box-shadow: 0 18px 38px rgba(15, 23, 42, 0.12);
-  width: 100%;
-  height: auto;
-  min-height: 0;
-  min-width: 0;
-  align-self: center;
+  width: 340px;
+  height: 340px;
+  min-width: 340px;
+  max-width: 340px;
+  min-height: 340px;
+  max-height: 340px;
+  align-self: start;
+  justify-self: center;
   background: #e2e8f0;
 }
 
 .brochure-page .itin-photo-card img {
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: cover;
   display: block;
 }
 
@@ -950,6 +972,8 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1217,6 +1241,34 @@
   font-weight: 600;
   color: var(--muted);
   margin-top: 6px;
+}
+
+.brochure-page .price-notes-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  border-radius: 24px;
+  padding: 16px 22px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.06);
+}
+
+.brochure-page.page-9 .price-chips-row {
+  gap: 14px;
+}
+
+.brochure-page.page-9 .price-chip {
+  padding: 14px 18px;
+  border-radius: 18px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+}
+
+.brochure-page.page-9 .price-chip .chip-val {
+  font-size: 28px;
+  margin-top: 4px;
+}
+
+.brochure-page.page-9 .price-chip .chip-sub {
+  font-size: 11.5px;
+  margin-top: 4px;
 }
 
 .brochure-page .price-highlights-grid {

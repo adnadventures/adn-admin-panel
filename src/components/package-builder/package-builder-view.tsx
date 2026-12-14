@@ -126,6 +126,7 @@ const migrateSavedData = (saved: unknown): BrochureData => {
         activities: Array.isArray(dd?.activities) ? dd.activities : [],
         highlightsHeading: dd?.highlightsHeading ?? `Day ${dayNum} Highlights`,
         highlights: Array.isArray(dd?.highlights) ? dd.highlights : [],
+        showHighlights: dd?.showHighlights ?? true,
         imgTop: dd?.imgTop ?? null,
         imgBottom: dd?.imgBottom ?? null,
       };
@@ -363,6 +364,7 @@ export function PackageBuilderView({
         activities: [{ id: uid(), text: '' }],
         highlightsHeading: `Day ${n} Highlights`,
         highlights: [{ id: uid(), text: '' }],
+        showHighlights: true,
         imgTop: null,
         imgBottom: null,
       });
@@ -1357,6 +1359,38 @@ function Editor({
             </div>
 
             <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Day {day.dayNumber} Highlights Card
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    set((d) => {
+                      const curr = d.days[activeDay].showHighlights !== false;
+                      d.days[activeDay].showHighlights = !curr;
+                    })
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition ${
+                    day.showHighlights === false
+                      ? 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  }`}
+                  title={
+                    day.showHighlights === false
+                      ? `Show Day ${day.dayNumber} Highlights card`
+                      : `Hide Day ${day.dayNumber} Highlights card`
+                  }
+                >
+                  {day.showHighlights === false ? <EyeOff size={13} /> : <Eye size={13} />}
+                  <span>{day.showHighlights === false ? 'Hidden' : 'Shown'}</span>
+                </button>
+              </div>
+              {day.showHighlights === false && (
+                <div className="mb-2.5 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                  Hidden from preview &amp; PDF. Your saved heading and points are preserved.
+                </div>
+              )}
               <Field label="Card 2 Heading">
                 <TextInput
                   value={day.highlightsHeading ?? `Day ${day.dayNumber} Highlights`}

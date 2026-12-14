@@ -46,6 +46,7 @@ export type DayItinerary = {
   activities: ActivityItem[];
   highlightsHeading?: string;
   highlights?: ActivityItem[];
+  showHighlights?: boolean;
   imgTop: string | null;
   imgBottom: string | null;
 };

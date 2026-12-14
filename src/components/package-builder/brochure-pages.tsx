@@ -504,6 +504,100 @@ export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number 
   );
 }
 
+const ITIN_COMPACT_FONTS = [undefined, 12.5, 11.5, 10.5] as const;
+
+function BalancedItinList({
+  items,
+  isTeal,
+}: {
+  items: { id: string; text: string }[];
+  isTeal: boolean;
+}) {
+  const ulRef = React.useRef<HTMLUListElement | null>(null);
+  const key = items.map((i) => i.text).join('\0');
+  const [dist, setDist] = React.useState<{
+    key: string;
+    gap: number | undefined;
+    compactStep: number;
+  }>({ key, gap: undefined, compactStep: 0 });
+
+  const activeStep = dist.key === key ? dist.compactStep : 0;
+  const activeGap = dist.key === key ? dist.gap : undefined;
+
+  const measure = React.useCallback(() => {
+    const ul = ulRef.current;
+    if (!ul || items.length === 0) return;
+    const availH = ul.clientHeight;
+    if (availH <= 0) return;
+    const children = Array.from(ul.children) as HTMLElement[];
+    let totalItemsH = 0;
+    for (const child of children) {
+      totalItemsH += child.offsetHeight;
+    }
+    const count = items.length;
+    const minTotalWithGap = totalItemsH + Math.max(0, count - 1) * 5;
+    if (minTotalWithGap > availH + 1) {
+      setDist((prev) => {
+        const currStep = prev.key === key ? prev.compactStep : 0;
+        if (currStep < ITIN_COMPACT_FONTS.length - 1) {
+          return { key, gap: 4, compactStep: currStep + 1 };
+        }
+        return { key, gap: 3, compactStep: currStep };
+      });
+      return;
+    }
+    const remaining = Math.max(0, availH - totalItemsH);
+    const computedGap =
+      count <= 1
+        ? 0
+        : Math.max(6, Math.min(28, Math.floor(remaining / count)));
+    setDist((prev) => {
+      if (prev.key === key && prev.gap === computedGap && prev.compactStep === (prev.key === key ? prev.compactStep : 0)) {
+        return prev;
+      }
+      return {
+        key,
+        gap: computedGap,
+        compactStep: prev.key === key ? prev.compactStep : 0,
+      };
+    });
+  }, [key, items.length]);
+
+  React.useLayoutEffect(() => {
+    measure();
+  }, [measure, activeStep]);
+
+  React.useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts?.ready) return;
+    let cancelled = false;
+    document.fonts.ready.then(() => {
+      if (!cancelled) measure();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [measure]);
+
+  const fontOverride = ITIN_COMPACT_FONTS[activeStep];
+
+  return (
+    <ul
+      ref={ulRef}
+      className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}
+      style={{
+        ...(activeGap !== undefined ? { gap: activeGap } : {}),
+        ...(fontOverride ? { fontSize: fontOverride, lineHeight: 1.32 } : {}),
+      }}
+    >
+      {items.map((item) => (
+        <li key={item.id} style={getCoverWordWrapStyle(item.text, 16)}>
+          {item.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /* ============ DAY ITINERARY PAGE ============ */
 export function DayPage({
   day,
@@ -524,10 +618,11 @@ export function DayPage({
   const hasNoImages = !hasImgTop && !hasImgBottom;
   const activitiesList = (day.activities || []).filter((a) => a.text.trim().length > 0);
   const highlightsList = (day.highlights || []).filter((h) => h.text.trim().length > 0);
+  const showHighlights = day.showHighlights !== false;
   const activitiesHeading = day.activitiesHeading?.trim() || 'Activities / Places';
   const highlightsHeading = day.highlightsHeading ?? '';
   const hasHighlightsHeading = highlightsHeading.trim().length > 0;
-  const dayKey = `${title}\0${day.dayNumber}\0${day.title}\0${activitiesHeading}\0${highlightsHeading}\0${hasImgTop}\0${hasImgBottom}\0${activitiesList.map((a) => a.text).join('|')}\0${highlightsList.map((h) => h.text).join('|')}`;
+  const dayKey = `${title}\0${day.dayNumber}\0${day.title}\0${showHighlights}\0${activitiesHeading}\0${highlightsHeading}\0${hasImgTop}\0${hasImgBottom}\0${activitiesList.map((a) => a.text).join('|')}\0${highlightsList.map((h) => h.text).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(dayKey);
 
   return (
@@ -569,7 +664,11 @@ export function DayPage({
           </h2>
         </div>
 
-        <div className={`timeline-wrap ${hasNoImages ? 'timeline-wrap--no-images' : ''}`}>
+        <div
+          className={`timeline-wrap ${hasNoImages ? 'timeline-wrap--no-images' : ''} ${
+            !showHighlights ? 'timeline-wrap--no-highlights' : ''
+          }`}
+        >
           <div className="itin-card itin-card--activities" data-autofit-card>
             <div className="day-badge-row">
               <span className={`big-day-num ${isTeal ? 'big-day-num--teal' : ''}`}>{numStr}</span>
@@ -587,13 +686,7 @@ export function DayPage({
               {activitiesHeading}
             </div>
             {activitiesList.length > 0 && (
-              <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
-                {activitiesList.map((a) => (
-                  <li key={a.id} style={getCoverWordWrapStyle(a.text, 16)}>
-                    {a.text}
-                  </li>
-                ))}
-              </ul>
+              <BalancedItinList items={activitiesList} isTeal={isTeal} />
             )}
           </div>
 
@@ -603,30 +696,26 @@ export function DayPage({
             </div>
           )}
 
-          <div className="itin-card itin-card--highlights" data-autofit-card>
-            {hasHighlightsHeading && (
-              <div className="day-badge-row">
-                <span
-                  className="day-label"
-                  style={{
-                    color: isTeal ? '#0D9488' : '#BE185D',
-                    ...getCoverWordWrapStyle(highlightsHeading, 16),
-                  }}
-                >
-                  {highlightsHeading}
-                </span>
-              </div>
-            )}
-            {highlightsList.length > 0 && (
-              <ul className={`itin-list ${isTeal ? 'itin-list--teal' : ''}`}>
-                {highlightsList.map((h) => (
-                  <li key={h.id} style={getCoverWordWrapStyle(h.text, 16)}>
-                    {h.text}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          {showHighlights && (
+            <div className="itin-card itin-card--highlights" data-autofit-card>
+              {hasHighlightsHeading && (
+                <div className="day-badge-row">
+                  <span
+                    className="day-label"
+                    style={{
+                      color: isTeal ? '#0D9488' : '#BE185D',
+                      ...getCoverWordWrapStyle(highlightsHeading, 16),
+                    }}
+                  >
+                    {highlightsHeading}
+                  </span>
+                </div>
+              )}
+              {highlightsList.length > 0 && (
+                <BalancedItinList items={highlightsList} isTeal={isTeal} />
+              )}
+            </div>
+          )}
 
           {hasImgBottom && (
             <div className="itin-photo-card itin-photo-card--bottom">
@@ -720,7 +809,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         : rowCount >= 5
           ? 'price-page-stack--md'
           : '';
-  const priceKey = `${d.priceHeading ?? ''}\0${c.destination}\0${c.tagline}\0${d.advancePct}\0${d.priceRows.map((r) => `${r.persons}:${r.rate}:${r.rooms}:${r.vehicle}`).join('|')}`;
+  const priceKey = `${d.priceHeading ?? ''}\0${c.destination}\0${d.priceNotes.map((n) => n.text).join('|')}\0${d.priceRows.map((r) => `${r.persons}:${r.rate}:${r.rooms}:${r.vehicle}`).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(priceKey);
 
   // Dynamically allocate available A4 vertical space to the pricing table rows
@@ -811,20 +900,27 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
             </div>
           )}
 
-          <div className="price-chips-row" style={{ marginTop: 0 }}>
-            <div className="price-chip">
-              <div className="chip-lbl">Advance Booking</div>
-              <div className="chip-val">{d.advancePct}%</div>
-              <div className="chip-sub">Confirm your seat for the trip</div>
+          {d.priceNotes.length > 0 && (
+            <div className="price-notes-card">
+              <h3
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em',
+                  color: '#1B1464',
+                  margin: '0 0 8px',
+                }}
+              >
+                Important Price Notes
+              </h3>
+              <ul className="terms-bullets">
+                {d.priceNotes.map((n) => (
+                  <li key={n.id}>{n.text}</li>
+                ))}
+              </ul>
             </div>
-            <div className="price-chip">
-              <div className="chip-lbl">Duration</div>
-              <div className="chip-val">
-                {c.nights}N / {c.days}D
-              </div>
-              <div className="chip-sub">{c.tagline || 'Complete Tour Package'}</div>
-            </div>
-          </div>
+          )}
 
           <div className="price-highlights-grid">
             <div className="price-hl">
@@ -941,7 +1037,8 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
 
 /* ============ TERMS & CONDITIONS ============ */
 export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
-  const termsKey = `${d.termsHeading ?? ''}\0${d.advancePct}\0${d.paymentCharges.map((pc) => `${pc.window}:${pc.charge}`).join('|')}\0${d.terms.map((t) => t.text).join('|')}\0${d.cancellation.map((c) => c.text).join('|')}\0${d.priceNotes.map((n) => n.text).join('|')}`;
+  const c = d.cover;
+  const termsKey = `${d.termsHeading ?? ''}\0${d.advancePct}\0${c.nights}\0${c.days}\0${c.tagline}\0${d.paymentCharges.map((pc) => `${pc.window}:${pc.charge}`).join('|')}\0${d.terms.map((t) => t.text).join('|')}\0${d.cancellation.map((c) => c.text).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(termsKey);
   return (
     <section
@@ -1055,32 +1152,27 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
             </div>
           )}
 
-          {d.priceNotes.length > 0 && (
-            <div
-              style={{
-                borderTop: '1px dashed rgba(203, 213, 225, 0.9)',
-                paddingTop: 10,
-              }}
-            >
-              <h3
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: 800,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
-                  color: '#1B1464',
-                  margin: '0 0 6px',
-                }}
-              >
-                Important Price Notes
-              </h3>
-              <ul className="terms-bullets">
-                {d.priceNotes.map((n) => (
-                  <li key={n.id}>{n.text}</li>
-                ))}
-              </ul>
+          <div
+            className="price-chips-row"
+            style={{
+              marginTop: 4,
+              borderTop: '1px dashed rgba(203, 213, 225, 0.9)',
+              paddingTop: 12,
+            }}
+          >
+            <div className="price-chip">
+              <div className="chip-lbl">Advance Booking</div>
+              <div className="chip-val">{d.advancePct}%</div>
+              <div className="chip-sub">Confirm your seat for the trip</div>
             </div>
-          )}
+            <div className="price-chip">
+              <div className="chip-lbl">Duration</div>
+              <div className="chip-val">
+                {c.nights}N / {c.days}D
+              </div>
+              <div className="chip-sub">{c.tagline || 'Complete Tour Package'}</div>
+            </div>
+          </div>
         </div>
 
         <PageFooter d={d} pageNum={pageNum} />
