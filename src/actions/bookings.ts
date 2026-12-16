@@ -57,9 +57,21 @@ async function resolveBookingVendors(vendorIds: string[]): Promise<BookingVendor
 }
 
 type Raw = {
-  isDeleted: boolean; status: BookingStatus;
+  isDeleted: boolean; status: BookingStatus; bookingNo?: string;
   memberCount: number; totalAmount: number; rates: PerCategory;
 };
+
+function parseBookingNumber(bookingNo: string): { year: string; seq: number } | null {
+  const match = /^ADN-B-(\d{4})-(\d+)$/.exec(bookingNo.trim());
+  if (!match) return null;
+  const seq = Number(match[2]);
+  if (!Number.isSafeInteger(seq) || seq <= 0) return null;
+  return { year: match[1], seq };
+}
+
+function formatBookingNumber(year: string, seq: number): string {
+  return `ADN-B-${year}-${String(seq).padStart(4, "0")}`;
+}
 
 export async function createBooking(input: unknown): Promise<Result> {
   try {
@@ -78,13 +90,18 @@ export async function createBooking(input: unknown): Promise<Result> {
       let destination = d.destination.trim();
       let currency: "INR" | "USD" | "EUR" | "GBP" | "AED" | "SGD" | "THB" | "MYR" = "INR";
 
-      const counterSnap = await tx.get(counterRef);
+      const bookingsCol = adminDb.collection(COL.bookings);
+      const [counterSnap, activeBookingsSnap, pkgSnap] = await Promise.all([
+        tx.get(counterRef),
+        tx.get(bookingsCol.where("isDeleted", "==", false).select("bookingNo")),
+        !d.isCustomPackage
+          ? tx.get(adminDb.collection(COL.packages).doc(d.packageId))
+          : Promise.resolve(null),
+      ]);
 
       if (!d.isCustomPackage) {
-        const pkgRef = adminDb.collection(COL.packages).doc(d.packageId);
-        const pkgSnap = await tx.get(pkgRef);
-        const pkg = pkgSnap.data();
-        if (!pkgSnap.exists || !pkg || pkg.isDeleted) throw new UserError("Package not found");
+        const pkg = pkgSnap?.data();
+        if (!pkgSnap?.exists || !pkg || pkg.isDeleted) throw new UserError("Package not found");
         if (pkg.status !== "active") throw new UserError("Only Active packages can be booked");
         packageId = d.packageId;
         packageName = pkg.name ?? "";
@@ -92,11 +109,26 @@ export async function createBooking(input: unknown): Promise<Result> {
         currency = pkg.price?.currency ?? "INR";
       }
 
-      const n = ((counterSnap.data()?.value as number | undefined) ?? 0) + 1;
-      const bookingNo = `ADN-B-${year}-${String(n).padStart(4, "0")}`;
-      const ref = adminDb.collection(COL.bookings).doc();
+      let maxExistingSeq = 0;
+      const existingNos = new Set<string>();
+      for (const doc of activeBookingsSnap.docs) {
+        const no = String(doc.data()?.bookingNo ?? "");
+        if (no) existingNos.add(no);
+        const parsedNo = parseBookingNumber(no);
+        if (parsedNo && parsedNo.year === year && parsedNo.seq > maxExistingSeq) {
+          maxExistingSeq = parsedNo.seq;
+        }
+      }
 
-      tx.set(counterRef, { value: n });
+      void counterSnap;
+      let n = maxExistingSeq + 1;
+      while (existingNos.has(formatBookingNumber(year, n))) {
+        n++;
+      }
+      const bookingNo = formatBookingNumber(year, n);
+      const ref = bookingsCol.doc();
+
+      tx.set(counterRef, { value: n }, { merge: true });
       tx.set(ref, {
         bookingNo,
         title: d.title,
@@ -274,13 +306,35 @@ export async function deleteBooking(id: string): Promise<Result> {
         throw new UserError("Only cancelled bookings can be deleted. Cancel the booking first.");
       }
 
+      const parsedNo = parseBookingNumber(String(b.bookingNo ?? ""));
+      const counterRef = parsedNo
+        ? adminDb.collection(COL.counters).doc(`booking-${parsedNo.year}`)
+        : null;
+      const activeBookingsSnap = parsedNo
+        ? await tx.get(adminDb.collection(COL.bookings).where("isDeleted", "==", false).select("bookingNo"))
+        : null;
+
+      if (parsedNo && counterRef && activeBookingsSnap) {
+        let maxRemainingSeq = 0;
+        for (const doc of activeBookingsSnap.docs) {
+          if (doc.id === id) continue;
+          const other = parseBookingNumber(String(doc.data()?.bookingNo ?? ""));
+          if (other && other.year === parsedNo.year && other.seq > maxRemainingSeq) {
+            maxRemainingSeq = other.seq;
+          }
+        }
+        tx.set(counterRef, { value: maxRemainingSeq }, { merge: true });
+      }
+
       for (const m of membersSnap.docs) {
         tx.delete(m.ref);
       }
       tx.delete(ref);
       tx.set(
         adminDb.collection(COL.auditLogs).doc(),
-        auditEntry(user, "booking.delete", "booking", id),
+        auditEntry(user, "booking.delete", "booking", id, {
+          ...(b.bookingNo ? { bookingNo: b.bookingNo } : {}),
+        }),
       );
     });
 
