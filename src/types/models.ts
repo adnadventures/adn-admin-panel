@@ -95,7 +95,7 @@ export type Booking = Meta & {
   currency: CurrencyCode;
   travelStart: string; // "YYYY-MM-DD" (IST)
   travelEnd: string;
-  closeDate: string;   // members can be added until the end of this day
+  closeDate?: string;  // legacy optional field for backward compatibility with older booking docs
   minPersons: number;
   maxPersons: number;  // 0 = no limit
   rates: PerCategory;  // per-person price by category

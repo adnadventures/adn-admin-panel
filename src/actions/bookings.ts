@@ -57,7 +57,7 @@ async function resolveBookingVendors(vendorIds: string[]): Promise<BookingVendor
 }
 
 type Raw = {
-  isDeleted: boolean; status: BookingStatus; closeDate: string;
+  isDeleted: boolean; status: BookingStatus;
   memberCount: number; totalAmount: number; rates: PerCategory;
 };
 
@@ -110,7 +110,6 @@ export async function createBooking(input: unknown): Promise<Result> {
         currency,
         travelStart: d.travelStart,
         travelEnd: d.travelEnd,
-        closeDate: d.closeDate,
         minPersons: d.minPersons,
         maxPersons: d.maxPersons,
         rates: { adult: toMinor(d.adultPrice), child: toMinor(d.childPrice), senior: toMinor(d.seniorPrice) },
@@ -199,7 +198,6 @@ export async function updateBooking(id: string, input: unknown): Promise<Result>
         searchName: toSearchName(d.title),
         travelStart: d.travelStart,
         travelEnd: d.travelEnd,
-        closeDate: d.closeDate,
         minPersons: d.minPersons,
         maxPersons: d.maxPersons,
         rates,
@@ -212,8 +210,8 @@ export async function updateBooking(id: string, input: unknown): Promise<Result>
       tx.set(
         adminDb.collection(COL.auditLogs).doc(),
         auditEntry(user, "booking.update", "booking", id, {
-          before: { rates: b.rates, closeDate: b.closeDate },
-          after: { rates, closeDate: d.closeDate, contactName: d.contactName },
+          before: { rates: b.rates },
+          after: { rates, contactName: d.contactName },
           membersRepriced: repriced,
         }),
       );
@@ -237,9 +235,6 @@ export async function setBookingStatus(id: string, status: BookingStatus): Promi
   const snap = await ref.get();
   const b = snap.data() as Raw | undefined;
   if (!snap.exists || !b || b.isDeleted) return { ok: false, error: "Booking not found" };
-  if (status === "open" && todayIST() > b.closeDate) {
-    return { ok: false, error: "The close date has passed. Edit the booking and extend it first." };
-  }
 
   const batch = adminDb.batch();
   batch.update(ref, { status, ...updateMeta(user) });

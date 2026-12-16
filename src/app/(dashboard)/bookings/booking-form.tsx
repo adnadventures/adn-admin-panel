@@ -49,7 +49,6 @@ const Err = ({ m }: { m?: string }) => (m ? <p className="text-destructive text-
 export function BookingForm({
   packages,
   booking,
-  defaultCloseDate = "",
   vendors = [],
   showPageHeader = false,
   headerTitle,
@@ -60,7 +59,6 @@ export function BookingForm({
 }: {
   packages: TravelPackage[];
   booking: Booking | null;
-  defaultCloseDate?: string;
   vendors?: Vendor[];
   showPageHeader?: boolean;
   headerTitle?: string;
@@ -94,7 +92,6 @@ export function BookingForm({
           contactPhone: booking.contactPhone ?? "",
           travelStart: booking.travelStart,
           travelEnd: booking.travelEnd,
-          closeDate: booking.closeDate,
           minPersons: booking.minPersons,
           maxPersons: booking.maxPersons > 0 ? booking.maxPersons : booking.minPersons,
           adultPrice: fromMinor(booking.rates.adult),
@@ -114,7 +111,6 @@ export function BookingForm({
           contactPhone: "",
           travelStart: "",
           travelEnd: "",
-          closeDate: defaultCloseDate,
           minPersons: 1,
           maxPersons: 1,
           adultPrice: 0,
@@ -361,12 +357,6 @@ export function BookingForm({
             <Label htmlFor="travelEnd">Travel ends</Label>
             <Input id="travelEnd" type="date" {...register("travelEnd")} />
             <Err m={errors.travelEnd?.message} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="closeDate">Booking closes on</Label>
-            <Input id="closeDate" type="date" {...register("closeDate")} />
-            <p className="text-muted-foreground text-xs">Members can be added until the end of this day.</p>
-            <Err m={errors.closeDate?.message} />
           </div>
         </CardContent>
       </Card>

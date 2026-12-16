@@ -24,7 +24,6 @@ export const bookingInputSchema = z
       .regex(/^\+?[0-9\s-]{7,25}$/, "Enter a valid phone number with country code"),
     travelStart: date,
     travelEnd: date,
-    closeDate: date,
     minPersons: z.number().int("Whole number").min(1, "At least 1").max(HARD_LIMIT, `Max ${HARD_LIMIT}`),
     maxPersons: z.number().int("Whole number").min(0, "Cannot be negative").max(HARD_LIMIT, `Max ${HARD_LIMIT}`),
     adultPrice: price,
@@ -44,7 +43,6 @@ export const bookingInputSchema = z
       bad("packageId", "Choose a package");
     }
     if (d.travelEnd < d.travelStart) bad("travelEnd", "End date can't be before the start date");
-    if (d.closeDate > d.travelStart) bad("closeDate", "Close date must be on or before the travel start");
     if (d.maxPersons !== 0 && d.maxPersons < d.minPersons) bad("maxPersons", "Slots cannot be less than number of persons");
   });
 export type BookingInput = z.infer<typeof bookingInputSchema>;

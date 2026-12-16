@@ -163,9 +163,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             <Field label="Travel">
               {formatDate(booking.travelStart)} – {formatDate(booking.travelEnd)}
             </Field>
-            <Field label="Members can be added until">
-              {formatDate(booking.closeDate)} <span className="text-muted-foreground">(end of day)</span>
-            </Field>
             <Field label="Total of member prices">
               <span className="font-semibold">{formatMoney(booking.totalAmount, booking.currency)}</span>
             </Field>

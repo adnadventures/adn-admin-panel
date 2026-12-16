@@ -23,7 +23,7 @@ function fail(e: unknown): Result {
 }
 
 type BookingRaw = {
-  isDeleted: boolean; status: BookingStatus; closeDate: string;
+  isDeleted: boolean; status: BookingStatus;
   memberCount: number; minPersons: number; maxPersons: number; rates: PerCategory;
 };
 type MemberRaw = {

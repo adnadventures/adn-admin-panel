@@ -1,7 +1,6 @@
 import { requireModuleEditor } from "@/lib/auth/session";
 import { listActivePackages } from "@/lib/data/packages";
 import { listVendors } from "@/lib/data/vendors";
-import { todayIST } from "@/lib/format";
 import { BookingForm } from "../booking-form";
 
 export default async function NewBookingPage() {
@@ -15,7 +14,6 @@ export default async function NewBookingPage() {
     <BookingForm
       packages={packages}
       booking={null}
-      defaultCloseDate={todayIST()}
       vendors={vendors}
       showPageHeader
       headerTitle="New booking"

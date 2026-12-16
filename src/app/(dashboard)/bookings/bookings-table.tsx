@@ -163,12 +163,6 @@ export function BookingsTable({
       ),
     },
     {
-      id: "closes",
-      header: "Closes",
-      accessorFn: (r) => r.closeDate,
-      cell: ({ row }) => formatDate(row.original.closeDate),
-    },
-    {
       id: "slots",
       header: "Slots",
       accessorFn: (r) => r.memberCount,
