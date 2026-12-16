@@ -12,6 +12,7 @@ export const metadata = {
 export default async function CrmPage() {
   const user = await requireModule("crm");
   const isEmployeeView = user.role === "employee";
+  const isAdmin = user.role === "admin";
   const viewerUid = isEmployeeView ? user.uid : undefined;
   const [stages, leads, employees, activities, orderSources] = await Promise.all([
     listCrmStages(),
@@ -31,6 +32,7 @@ export default async function CrmPage() {
         .filter((s) => s.active)
         .map((s) => ({ id: s.id, name: s.name }))}
       isEmployeeView={isEmployeeView}
+      isAdmin={isAdmin}
     />
   );
 }

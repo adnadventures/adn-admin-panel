@@ -29,6 +29,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Calendar,
+  Download,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -36,6 +37,8 @@ import { toast } from "sonner";
 import { cn } from "cn";
 import type { CrmLead, CrmStage, CrmActivity } from "@/types/crm";
 import type { CrmEmployee } from "@/lib/data/crm";
+import type { CrmLeadsExportPayload } from "@/app/api/crm/leads/export/route";
+import { exportCrmLeadsPdf } from "@/lib/crm/export-leads-pdf";
 import {
   Select,
   SelectContent,
@@ -80,6 +83,7 @@ interface CrmKanbanPipelineProps {
   initialActivities?: CrmActivity[];
   initialOrderSources?: Array<{ id: string; name: string }>;
   isEmployeeView?: boolean;
+  isAdmin?: boolean;
 }
 
 function getNormalizedDateStr(dateStr?: string): string {
@@ -186,6 +190,118 @@ type SortColumn =
   | "priority"
   | "createdAt";
 
+const CRM_NAV_STATE_KEY = "adn_crm_kanban_nav_state";
+const LEAD_HIGHLIGHT_DURATION_MS = 30_000;
+
+type CrmNavState = {
+  selectedLeadId: string | null;
+  viewMode: "kanban" | "table";
+  searchQuery: string;
+  filters: FilterState;
+  selectedEmployee: string;
+  selectedMeetingDate: string;
+  boardScrollLeft: number;
+  boardScrollTop: number;
+  tableScrollLeft: number;
+  tableScrollTop: number;
+  windowScrollX: number;
+  windowScrollY: number;
+  columnScrolls: Record<string, number>;
+  pendingRestore: boolean;
+};
+
+function readCrmNavState(): CrmNavState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(CRM_NAV_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CrmNavState>;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      selectedLeadId: typeof parsed.selectedLeadId === "string" ? parsed.selectedLeadId : null,
+      viewMode: parsed.viewMode === "table" ? "table" : "kanban",
+      searchQuery: typeof parsed.searchQuery === "string" ? parsed.searchQuery : "",
+      filters:
+        parsed.filters && typeof parsed.filters === "object"
+          ? { ...initialFilters, ...parsed.filters }
+          : initialFilters,
+      selectedEmployee: typeof parsed.selectedEmployee === "string" ? parsed.selectedEmployee : "all",
+      selectedMeetingDate: typeof parsed.selectedMeetingDate === "string" ? parsed.selectedMeetingDate : "",
+      boardScrollLeft: typeof parsed.boardScrollLeft === "number" ? parsed.boardScrollLeft : 0,
+      boardScrollTop: typeof parsed.boardScrollTop === "number" ? parsed.boardScrollTop : 0,
+      tableScrollLeft: typeof parsed.tableScrollLeft === "number" ? parsed.tableScrollLeft : 0,
+      tableScrollTop: typeof parsed.tableScrollTop === "number" ? parsed.tableScrollTop : 0,
+      windowScrollX: typeof parsed.windowScrollX === "number" ? parsed.windowScrollX : 0,
+      windowScrollY: typeof parsed.windowScrollY === "number" ? parsed.windowScrollY : 0,
+      columnScrolls:
+        parsed.columnScrolls && typeof parsed.columnScrolls === "object"
+          ? (parsed.columnScrolls as Record<string, number>)
+          : {},
+      pendingRestore: Boolean(parsed.pendingRestore),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCrmNavState(state: CrmNavState | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!state) {
+      window.sessionStorage.removeItem(CRM_NAV_STATE_KEY);
+    } else {
+      window.sessionStorage.setItem(CRM_NAV_STATE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // Ignore sessionStorage quota or privacy mode errors
+  }
+}
+
+function normalizeTextSearch(value?: string): string {
+  return (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function matchesLeadSearch(lead: CrmLead, rawQuery: string): boolean {
+  const q = normalizeTextSearch(rawQuery);
+  if (!q) return true;
+
+  const name = normalizeTextSearch(lead.name);
+  const contactName = normalizeTextSearch(lead.contactName);
+  if (name.includes(q) || contactName.includes(q)) return true;
+
+  const email = normalizeTextSearch(lead.email);
+  if (email.includes(q)) return true;
+
+  const rawPhone = (lead.phone ?? "").trim();
+  if (rawPhone) {
+    if (rawPhone.toLowerCase().includes(q)) return true;
+    if (!/[a-zA-Z@]/.test(rawQuery)) {
+      const queryDigits = rawQuery.replace(/\D/g, "");
+      const phoneDigits = rawPhone.replace(/\D/g, "");
+      if (queryDigits.length >= 3 && phoneDigits) {
+        if (phoneDigits.includes(queryDigits)) return true;
+        if (
+          queryDigits.length > 10
+          && phoneDigits.length >= 10
+          && phoneDigits.slice(-10) === queryDigits.slice(-10)
+        ) {
+          return true;
+        }
+        if (
+          queryDigits.startsWith("91")
+          && queryDigits.length >= 5
+          && phoneDigits.length === 10
+          && phoneDigits.startsWith(queryDigits.slice(2))
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
 export function CrmKanbanPipeline({
   initialStages,
   initialLeads,
@@ -193,6 +309,7 @@ export function CrmKanbanPipeline({
   initialActivities = [],
   initialOrderSources = [],
   isEmployeeView = false,
+  isAdmin = false,
 }: CrmKanbanPipelineProps) {
   const router = useRouter();
   const [stages, setStages] = React.useState<CrmStage[]>(initialStages);
@@ -209,6 +326,25 @@ export function CrmKanbanPipeline({
   const [searchQuery, setSearchQuery] = React.useState("");
   const [filters, setFilters] = React.useState<FilterState>(initialFilters);
   const [isFilterPanelOpen, setIsFilterPanelOpen] = React.useState(false);
+  const [exportingPdf, setExportingPdf] = React.useState(false);
+
+  const handleDownloadPdf = async () => {
+    if (!isAdmin || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const response = await fetch("/api/crm/leads/export", { cache: "no-store" });
+      const data = (await response.json()) as CrmLeadsExportPayload | { error?: string };
+      if (!response.ok || !("stages" in data)) {
+        throw new Error(("error" in data && data.error) || "Failed to export CRM leads");
+      }
+      exportCrmLeadsPdf(data);
+      toast.success(`Downloaded CRM report (${data.totalLeads} ${data.totalLeads === 1 ? "lead" : "leads"})`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not generate CRM PDF");
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   // Table sorting & pagination state
   const [sortColumn, setSortColumn] = React.useState<SortColumn>("createdAt");
@@ -219,6 +355,123 @@ export function CrmKanbanPipeline({
   // Drag and drop state (Kanban)
   const [draggedLeadId, setDraggedLeadId] = React.useState<string | null>(null);
   const [dragOverStageId, setDragOverStageId] = React.useState<string | null>(null);
+
+  // Scroll & selected card restoration state (Kanban & Table)
+  const [selectedLeadId, setSelectedLeadId] = React.useState<string | null>(null);
+  const boardScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const tableScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const columnScrollRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
+  const leadCardRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
+  const pendingNavRestoreRef = React.useRef<CrmNavState | null>(null);
+  // Step 1: Load persisted view/filters/selection once on mount
+  React.useEffect(() => {
+    const saved = readCrmNavState();
+    if (!saved) return;
+
+    let cancelled = false;
+    if (saved.pendingRestore) {
+      pendingNavRestoreRef.current = saved;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setViewMode(saved.viewMode);
+        setSearchQuery(saved.searchQuery);
+        setFilters(saved.filters);
+        setSelectedEmployee(saved.selectedEmployee);
+        setSelectedMeetingDate(saved.selectedMeetingDate);
+        if (saved.selectedLeadId) {
+          setSelectedLeadId(saved.selectedLeadId);
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Step 2: Restore scroll positions after view/filters/cards have rendered
+  React.useEffect(() => {
+    const saved = pendingNavRestoreRef.current;
+    if (!saved || !saved.pendingRestore) return;
+
+    const applyScrollPositions = () => {
+      window.scrollTo({
+        left: saved.windowScrollX,
+        top: saved.windowScrollY,
+        behavior: "instant" as ScrollBehavior,
+      });
+
+      if (boardScrollRef.current) {
+        boardScrollRef.current.scrollLeft = saved.boardScrollLeft;
+        boardScrollRef.current.scrollTop = saved.boardScrollTop;
+      }
+
+      if (tableScrollRef.current) {
+        tableScrollRef.current.scrollLeft = saved.tableScrollLeft;
+        tableScrollRef.current.scrollTop = saved.tableScrollTop;
+      }
+
+      for (const [stageId, scrollTop] of Object.entries(saved.columnScrolls)) {
+        const colEl = columnScrollRefs.current[stageId];
+        if (colEl && typeof scrollTop === "number") {
+          colEl.scrollTop = scrollTop;
+        }
+      }
+    };
+
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        applyScrollPositions();
+
+        if (saved.selectedLeadId && saved.viewMode === "kanban") {
+          const cardEl = leadCardRefs.current[saved.selectedLeadId];
+          const cardStage = leads.find((l) => l.id === saved.selectedLeadId)?.stageId;
+          const hadSavedColScroll = cardStage ? typeof saved.columnScrolls[cardStage] === "number" : false;
+          if (cardEl && !hadSavedColScroll) {
+            cardEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
+        }
+      });
+    });
+
+    // Safety pass after Next.js post-navigation scroll-to-top
+    const timer = window.setTimeout(() => {
+      applyScrollPositions();
+      pendingNavRestoreRef.current = null;
+      writeCrmNavState({
+        ...saved,
+        selectedLeadId: null,
+        pendingRestore: false,
+      });
+    }, 80);
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      window.clearTimeout(timer);
+    };
+  }, [filters, leads, searchQuery, selectedEmployee, selectedMeetingDate, viewMode]);
+
+  // Automatically clear the temporary lead highlight after 30 seconds
+  React.useEffect(() => {
+    if (!selectedLeadId) return;
+    const highlightTimer = window.setTimeout(() => {
+      setSelectedLeadId(null);
+    }, LEAD_HIGHLIGHT_DURATION_MS);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedLeadId(null);
+        writeCrmNavState(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.clearTimeout(highlightTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [selectedLeadId]);
 
   // Quick Lead Modal state
   const [quickLeadOpen, setQuickLeadOpen] = React.useState(false);
@@ -364,16 +617,9 @@ export function CrmKanbanPipeline({
         }
       }
 
-      // 1. Search Query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const match =
-          lead.name?.toLowerCase().includes(q) ||
-          lead.company?.toLowerCase().includes(q) ||
-          lead.contactName?.toLowerCase().includes(q) ||
-          lead.email?.toLowerCase().includes(q) ||
-          lead.phone?.includes(q);
-        if (!match) return false;
+      // 1. Search Query (Name OR Phone OR Email)
+      if (searchQuery.trim() && !matchesLeadSearch(lead, searchQuery)) {
+        return false;
       }
 
       // 2. Stage Filter
@@ -447,7 +693,7 @@ export function CrmKanbanPipeline({
 
       return true;
     });
-  }, [leads, searchQuery, filters, selectedEmployee, selectedMeetingDate, leadActivitiesOnSelectedDate]);
+  }, [leads, searchQuery, filters, selectedEmployee, selectedMeetingDate, leadActivitiesOnSelectedDate, isEmployeeView]);
 
   // Overall pipeline revenue for filtered leads (sum of valid lead amounts across all stages)
   const totalPipelineRevenue = React.useMemo(() => {
@@ -519,10 +765,33 @@ export function CrmKanbanPipeline({
     }
   };
 
-  // Card click: navigate to detail page
-  const handleCardClick = (lead: CrmLead) => {
+  // Card click: save board + column scroll positions, filters, & selected lead, then navigate to detail page
+  const handleCardClick = React.useCallback((lead: CrmLead) => {
+    const columnScrolls: Record<string, number> = {};
+    for (const [stageId, colEl] of Object.entries(columnScrollRefs.current)) {
+      if (colEl) {
+        columnScrolls[stageId] = colEl.scrollTop;
+      }
+    }
+    writeCrmNavState({
+      selectedLeadId: lead.id,
+      viewMode,
+      searchQuery,
+      filters,
+      selectedEmployee,
+      selectedMeetingDate,
+      boardScrollLeft: boardScrollRef.current?.scrollLeft ?? 0,
+      boardScrollTop: boardScrollRef.current?.scrollTop ?? 0,
+      tableScrollLeft: tableScrollRef.current?.scrollLeft ?? 0,
+      tableScrollTop: tableScrollRef.current?.scrollTop ?? 0,
+      windowScrollX: typeof window !== "undefined" ? window.scrollX : 0,
+      windowScrollY: typeof window !== "undefined" ? window.scrollY : 0,
+      columnScrolls,
+      pendingRestore: true,
+    });
+    setSelectedLeadId(lead.id);
     router.push(`/crm/leads/${lead.id}`);
-  };
+  }, [filters, router, searchQuery, selectedEmployee, selectedMeetingDate, viewMode]);
 
   // Handle Drag Start
   const handleDragStart = (e: React.DragEvent, leadId: string) => {
@@ -885,6 +1154,25 @@ export function CrmKanbanPipeline({
                 </span>
               )}
             </Button>
+
+            {/* 5.1 Download PDF Button (Admin only) */}
+            {isAdmin && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={exportingPdf}
+                onClick={handleDownloadPdf}
+                className="h-8 gap-1.5 text-xs font-medium border-border/60 shrink-0"
+              >
+                {exportingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>{exportingPdf ? "Exporting..." : "Download PDF"}</span>
+              </Button>
+            )}
           </div>
 
           {/* Right group in First Row: 6. Employee Filter, 7. Date Filter, 8. New Button */}
@@ -1175,7 +1463,7 @@ export function CrmKanbanPipeline({
 
       {/* VIEW 1: KANBAN BOARD */}
       {viewMode === "kanban" && (
-        <div className="flex-1 overflow-x-auto overflow-y-hidden pt-4 pb-2">
+        <div ref={boardScrollRef} className="flex-1 overflow-x-auto overflow-y-hidden pt-4 pb-2">
           <div className="flex gap-4 items-start h-full min-w-max pb-2 px-1">
             {stages.map((stage) => {
               const stageLeads = filteredLeads.filter(
@@ -1262,7 +1550,12 @@ export function CrmKanbanPipeline({
                   </div>
 
                   {/* Cards Container */}
-                  <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5 min-h-[140px]">
+                  <div
+                    ref={(el) => {
+                      columnScrollRefs.current[stage.id] = el;
+                    }}
+                    className="flex-1 overflow-y-auto p-2.5 space-y-2.5 min-h-[140px]"
+                  >
                     {stageLeads.length === 0 ? (
                       <div className="h-28 flex flex-col items-center justify-center text-center p-3 border border-dashed border-border/80 bg-background/50 rounded-lg text-muted-foreground">
                         <p className="text-xs">No leads here</p>
@@ -1284,21 +1577,35 @@ export function CrmKanbanPipeline({
                           .join("")
                           .toUpperCase();
 
+                        const isSelected = selectedLeadId === lead.id;
+
                         return (
                           <div
                             key={lead.id}
+                            ref={(el) => {
+                              leadCardRefs.current[lead.id] = el;
+                            }}
+                            data-selected-lead={isSelected ? "true" : undefined}
+                            aria-selected={isSelected}
                             draggable
                             onDragStart={(e) => handleDragStart(e, lead.id)}
                             onClick={() => handleCardClick(lead)}
                             className={cn(
                               "group/card relative rounded-xl p-3 cursor-grab active:cursor-grabbing select-none transition-all duration-150",
                               "bg-card text-card-foreground border border-border/80 hover:border-primary/50 shadow-xs hover:shadow-md",
+                              isSelected &&
+                                "border-amber-500/80 ring-2 ring-amber-400/35 shadow-[0_0_0_1px_rgba(245,158,11,0.25),0_8px_20px_rgba(245,158,11,0.14)] bg-amber-50/40 dark:bg-amber-950/20",
                               draggedLeadId === lead.id && "opacity-40 scale-95"
                             )}
                           >
                             {/* Card Header: Opportunity Title & Three-Dot Menu (Edit & Delete) */}
                             <div className="flex items-start justify-between gap-2">
-                              <div className="font-semibold text-xs leading-snug text-foreground group-hover/card:text-primary transition-colors line-clamp-2 flex-1">
+                              <div
+                                className={cn(
+                                  "font-semibold text-xs leading-snug text-foreground group-hover/card:text-primary transition-colors line-clamp-2 flex-1",
+                                  isSelected && "text-amber-700 dark:text-amber-300"
+                                )}
+                              >
                                 {lead.name}
                               </div>
 
@@ -1315,7 +1622,7 @@ export function CrmKanbanPipeline({
                                   <DropdownMenuItem
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      router.push(`/crm/leads/${lead.id}`);
+                                      handleCardClick(lead);
                                     }}
                                   >
                                     <Edit className="h-3.5 w-3.5 mr-2" />
@@ -1508,7 +1815,10 @@ export function CrmKanbanPipeline({
       {/* VIEW 2: TABLE VIEW */}
       {viewMode === "table" && (
         <div className="flex-1 flex flex-col pt-3 pb-2 space-y-2.5">
-          <div className="overflow-x-auto w-full max-h-[calc(100vh-14rem)] border border-border/60 rounded-xl bg-card shadow-xs">
+          <div
+            ref={tableScrollRef}
+            className="overflow-x-auto w-full max-h-[calc(100vh-14rem)] border border-border/60 rounded-xl bg-card shadow-xs"
+          >
             <table className="w-full text-xs border-collapse min-w-[1080px] table-fixed">
               <thead className="bg-muted/60 text-muted-foreground uppercase text-[10px] tracking-wider sticky top-0 z-10 border-b border-border/60 backdrop-blur-sm">
                 <tr>
