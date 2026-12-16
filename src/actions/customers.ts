@@ -5,7 +5,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { requireModule, requireModuleEditor } from "@/lib/auth/session";
 import { listCustomersPage } from "@/lib/data/customers";
 import {
-  COL, auditEntry, createMeta, deleteMeta, toSearchName, updateMeta,
+  COL, auditEntry, createMeta, isValidDocId, toSearchName, updateMeta,
 } from "@/lib/firestore/helpers";
 import { decrypt, encrypt } from "@/lib/security/crypto";
 import {
@@ -141,44 +141,51 @@ export async function updateCustomer(id: string, input: unknown, force = false):
   return { ok: true };
 }
 
-/* ---------- delete (soft) ---------- */
+/* ---------- delete (permanent) ---------- */
 export async function deleteCustomer(id: string): Promise<Result> {
-  const user = await requireModuleEditor("customers", [...MANAGEMENT]);
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid customer ID" };
+  try {
+    const user = await requireModuleEditor("customers", [...MANAGEMENT]);
 
-  const ref = adminDb.collection(COL.customers).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Customer not found" };
+    const ref = adminDb.collection(COL.customers).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Customer not found" };
 
-  // Block deletion while the customer is an active member of a live booking
-  const memberships = await adminDb.collectionGroup("members").where("customerId", "==", id).get();
-  const activeRefs = new Map(
-    memberships.docs
-      .filter((m) => m.data().status === "active")
-      .map((m) => [m.ref.parent.parent!.path, m.ref.parent.parent!]),
-  );
-  if (activeRefs.size) {
-    const live = (await adminDb.getAll(...activeRefs.values())).some(
-      (b) => b.exists && !b.data()?.isDeleted && ["open", "closed"].includes(b.data()?.status),
+    // Block deletion while the customer is an active member of a live booking
+    const memberships = await adminDb.collectionGroup("members").where("customerId", "==", id).get();
+    const activeRefs = new Map(
+      memberships.docs
+        .filter((m) => m.data().status === "active")
+        .map((m) => [m.ref.parent.parent!.path, m.ref.parent.parent!]),
     );
-    if (live) {
-      return {
-        ok: false,
-        error: "This customer is in an upcoming booking. Cancel their membership first.",
-      };
+    if (activeRefs.size) {
+      const live = (await adminDb.getAll(...activeRefs.values())).some(
+        (b) => b.exists && !b.data()?.isDeleted && ["open", "closed"].includes(b.data()?.status),
+      );
+      if (live) {
+        return {
+          ok: false,
+          error: "This customer is in an upcoming booking. Cancel their membership first.",
+        };
+      }
     }
+
+    const batch = adminDb.batch();
+    batch.delete(ref);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "customer.delete", "customer", id, { name: snap.data()?.name }),
+    );
+    await batch.commit();
+
+    revalidatePath("/customers");
+    revalidatePath(`/customers/${id}`);
+    revalidatePath("/");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCustomer]", error);
+    return { ok: false, error: "Could not delete customer. Please try again." };
   }
-
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "customer.delete", "customer", id, { name: snap.data()?.name }),
-  );
-  await batch.commit();
-
-  revalidatePath("/customers");
-  revalidatePath("/");
-  return { ok: true };
 }
 
 /* ---------- reveal a full ID number (Admin / Manager, always logged) ---------- */

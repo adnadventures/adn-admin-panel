@@ -8,7 +8,7 @@ import {
   COL,
   auditEntry,
   createMeta,
-  deleteMeta,
+  isValidDocId,
   updateMeta,
 } from "@/lib/firestore/helpers";
 import type { BrochureData } from "@/lib/package-builder/brochure-defaults";
@@ -134,21 +134,32 @@ export async function updateBrochurePackage(id: string, data: BrochureData): Pro
 }
 
 export async function deleteBrochurePackage(id: string): Promise<Result> {
-  const user = await requireModuleEditor("package-builder", MANAGE);
-  const ref = adminDb.collection(COL.brochurePackages).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.isDeleted) {
-    return { ok: false, error: "Package not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid package ID" };
+  try {
+    const user = await requireModuleEditor("package-builder", MANAGE);
+    const ref = adminDb.collection(COL.brochurePackages).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data()?.isDeleted) {
+      return { ok: false, error: "Package not found" };
+    }
+
+    const assetsSnap = await ref.collection("assets").get();
+    const batch = adminDb.batch();
+    for (const assetDoc of assetsSnap.docs) {
+      batch.delete(assetDoc.ref);
+    }
+    batch.delete(ref);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "brochure_package.delete", "brochurePackage", id),
+    );
+    await batch.commit();
+
+    revalidatePath("/package-builder");
+    revalidatePath(`/package-builder/${id}/edit`);
+    return { ok: true, id };
+  } catch (error) {
+    console.error("[deleteBrochurePackage]", error);
+    return { ok: false, error: "Could not delete package. Please try again." };
   }
-
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "brochure_package.delete", "brochurePackage", id),
-  );
-  await batch.commit();
-
-  revalidatePath("/package-builder");
-  return { ok: true, id };
 }

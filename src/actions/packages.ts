@@ -7,7 +7,7 @@ import { requireModuleEditor } from "@/lib/auth/session";
 import { toMinor } from "@/lib/finance/currency";
 import type { MoneyEntry } from "@/lib/finance/fx";
 import {
-  COL, auditEntry, createMeta, deleteMeta, serializeDoc, toSearchName, updateMeta,
+  COL, auditEntry, createMeta, isValidDocId, serializeDoc, toSearchName, updateMeta,
 } from "@/lib/firestore/helpers";
 import {
   packageInputSchema, packageStatusSchema, type PackageInput,
@@ -243,25 +243,37 @@ export async function setPackageStatus(id: string, status: unknown): Promise<Res
 }
 
 export async function deletePackage(id: string): Promise<Result> {
-  const user = await requireModuleEditor("packages", MANAGE);
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid package ID" };
+  try {
+    const user = await requireModuleEditor("packages", MANAGE);
 
-  const ref = adminDb.collection(COL.packages).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Package not found" };
+    const ref = adminDb.collection(COL.packages).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Package not found" };
 
-  const used = await adminDb.collection(COL.bookings).where("packageId", "==", id).limit(1).get();
-  if (!used.empty) {
-    return { ok: false, error: "Bookings use this package. Archive it instead of deleting." };
+    const used = await adminDb
+      .collection(COL.bookings)
+      .where("packageId", "==", id)
+      .where("isDeleted", "==", false)
+      .limit(1)
+      .get();
+    if (!used.empty) {
+      return { ok: false, error: "Bookings use this package. Archive it instead of deleting." };
+    }
+
+    const batch = adminDb.batch();
+    batch.delete(ref);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "package.delete", "package", id, { name: snap.data()?.name }),
+    );
+    await batch.commit();
+
+    revalidatePath("/packages");
+    revalidatePath(`/packages/${id}`);
+    return { ok: true, id };
+  } catch (error) {
+    console.error("[deletePackage]", error);
+    return { ok: false, error: "Could not delete package. Please try again." };
   }
-
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "package.delete", "package", id, { name: snap.data()?.name }),
-  );
-  await batch.commit();
-
-  revalidatePath("/packages");
-  return { ok: true, id };
 }

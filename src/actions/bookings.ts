@@ -6,8 +6,9 @@ import { requireModuleEditor } from "@/lib/auth/session";
 import { toMinor } from "@/lib/finance/currency";
 import { todayIST } from "@/lib/format";
 import {
-  COL, auditEntry, createMeta, deleteMeta, toSearchName, updateMeta,
+  COL, auditEntry, createMeta, isValidDocId, toSearchName, updateMeta,
 } from "@/lib/firestore/helpers";
+import { deleteInvoiceStorageObjects } from "@/lib/r2/invoice-storage";
 import { bookingInputSchema } from "@/lib/validators/booking";
 import type {
   AgeCategory,
@@ -255,9 +256,18 @@ export async function setBookingStatus(id: string, status: BookingStatus): Promi
 }
 
 export async function deleteBooking(id: string): Promise<Result> {
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid booking ID" };
   try {
     const user = await requireModuleEditor("bookings", MANAGE);
     const ref = adminDb.collection(COL.bookings).doc(id);
+    const membersSnap = await ref.collection("members").get();
+    const aadhaarPaths: string[] = [];
+    for (const m of membersSnap.docs) {
+      const path = m.data()?.aadhaarCard?.objectPath;
+      if (typeof path === "string" && path.startsWith("booking-aadhaar/")) {
+        aadhaarPaths.push(path);
+      }
+    }
 
     await adminDb.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
@@ -269,18 +279,25 @@ export async function deleteBooking(id: string): Promise<Result> {
         throw new UserError("Only cancelled bookings can be deleted. Cancel the booking first.");
       }
 
-      tx.update(ref, deleteMeta(user));
+      for (const m of membersSnap.docs) {
+        tx.delete(m.ref);
+      }
+      tx.delete(ref);
       tx.set(
         adminDb.collection(COL.auditLogs).doc(),
         auditEntry(user, "booking.delete", "booking", id),
       );
     });
 
+    await deleteInvoiceStorageObjects(aadhaarPaths, "deleteBooking");
+
     revalidatePath("/bookings");
     revalidatePath(`/bookings/${id}`);
     revalidatePath("/");
     return { ok: true, id };
-  } catch (e) {
-    return fail(e);
+  } catch (error) {
+    if (error instanceof UserError) return { ok: false, error: error.message };
+    console.error("[deleteBooking]", error);
+    return { ok: false, error: "Could not delete booking. Please try again." };
   }
 }

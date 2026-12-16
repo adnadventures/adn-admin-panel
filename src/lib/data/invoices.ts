@@ -57,6 +57,16 @@ export async function getInvoiceActivationState(): Promise<InvoiceActivationStat
   };
 }
 
+export const GLOBAL_INVOICE_COUNTER_ID = "invoice-global";
+
+export function parseInvoiceSequence(invoiceNo: string): { year: string; seq: number } | null {
+  const match = /^ADN-(\d{4})-(\d+)$/.exec(invoiceNo.trim());
+  if (!match) return null;
+  const seq = Number(match[2]);
+  if (!Number.isSafeInteger(seq) || seq <= 0) return null;
+  return { year: match[1], seq };
+}
+
 export function formatInvoiceNumber(year: string, seq: number): string {
   return `ADN-${year}-${String(seq).padStart(4, "0")}`;
 }
@@ -65,8 +75,22 @@ export async function suggestInvoiceNumber(issueDate: string): Promise<string> {
   const year = /^\d{4}-\d{2}-\d{2}$/.test(issueDate)
     ? issueDate.slice(0, 4)
     : todayIST().slice(0, 4);
-  const counter = await adminDb.collection(COL.counters).doc(`invoice-${year}`).get();
-  const next = ((counter.data()?.value as number | undefined) ?? 0) + 1;
+  const currentYear = todayIST().slice(0, 4);
+  const [globalCounterSnap, yearCounterSnap, activeInvoicesSnap] = await Promise.all([
+    adminDb.collection(COL.counters).doc(GLOBAL_INVOICE_COUNTER_ID).get(),
+    adminDb.collection(COL.counters).doc(`invoice-${currentYear}`).get(),
+    adminDb.collection(COL.invoices).where("isDeleted", "==", false).select("invoiceNo").get(),
+  ]);
+  const globalVal = (globalCounterSnap.data()?.value as number | undefined) ?? 0;
+  const legacyYearVal = (yearCounterSnap.data()?.value as number | undefined) ?? 0;
+  let maxExistingSeq = 0;
+  for (const doc of activeInvoicesSnap.docs) {
+    const parsed = parseInvoiceSequence(String(doc.data()?.invoiceNo ?? ""));
+    if (parsed && parsed.seq > maxExistingSeq) {
+      maxExistingSeq = parsed.seq;
+    }
+  }
+  const next = Math.max(globalVal, legacyYearVal, maxExistingSeq) + 1;
   return formatInvoiceNumber(year, next);
 }
 
@@ -93,14 +117,28 @@ export async function getStrangerSessionState(): Promise<StrangerSessionState> {
 export async function ensureActiveStrangerSession(userUid: string): Promise<StrangerSessionState> {
   const year = todayIST().slice(0, 4);
   const sessionRef = adminDb.collection(COL.counters).doc("invoice-stranger-session");
-  const counterRef = adminDb.collection(COL.counters).doc(`invoice-${year}`);
+  const counterRef = adminDb.collection(COL.counters).doc(GLOBAL_INVOICE_COUNTER_ID);
+  const legacyCounterRef = adminDb.collection(COL.counters).doc(`invoice-${year}`);
 
   return adminDb.runTransaction(async (tx) => {
-    const [sessionSnap, counterSnap] = await Promise.all([
+    const [sessionSnap, counterSnap, legacySnap, activeInvoicesSnap] = await Promise.all([
       tx.get(sessionRef),
       tx.get(counterRef),
+      tx.get(legacyCounterRef),
+      tx.get(adminDb.collection(COL.invoices).where("isDeleted", "==", false).select("invoiceNo")),
     ]);
-    const currentCounterVal = (counterSnap.data()?.value as number | undefined) ?? 0;
+    let maxExistingSeq = 0;
+    for (const doc of activeInvoicesSnap.docs) {
+      const parsed = parseInvoiceSequence(String(doc.data()?.invoiceNo ?? ""));
+      if (parsed && parsed.seq > maxExistingSeq) {
+        maxExistingSeq = parsed.seq;
+      }
+    }
+    const currentCounterVal = Math.max(
+      (counterSnap.data()?.value as number | undefined) ?? 0,
+      (legacySnap.data()?.value as number | undefined) ?? 0,
+      maxExistingSeq,
+    );
     const nextSeq = currentCounterVal + 1;
     const existing = sessionSnap.data();
 
@@ -114,9 +152,9 @@ export async function ensureActiveStrangerSession(userUid: string): Promise<Stra
       const existingCount = typeof existing.invoiceCount === "number" ? existing.invoiceCount : 0;
       const existingSeq = typeof existing.seq === "number" ? existing.seq : 0;
 
-      // If no invoices were saved yet in this session and normal numbering has advanced,
+      // If no invoices were saved yet in this session and normal numbering changed (advanced or rolled back),
       // sync the session to the latest current normal invoice number.
-      if (existingCount === 0 && existingSeq <= currentCounterVal) {
+      if (existingCount === 0 && existingSeq !== nextSeq) {
         const refreshedNo = formatInvoiceNumber(year, nextSeq);
         tx.set(
           sessionRef,

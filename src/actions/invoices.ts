@@ -10,12 +10,22 @@ import { calcTotals } from "@/lib/finance/tax";
 import { buildMoneyEntry } from "@/lib/finance/fx";
 import { percentToBps, toMinor } from "@/lib/finance/currency";
 import { todayIST } from "@/lib/format";
-import { COL, auditEntry, createMeta, deleteMeta, serializeDoc, updateMeta } from "@/lib/firestore/helpers";
-import { formatInvoiceNumber, getInvoice } from "@/lib/data/invoices";
+import { COL, auditEntry, createMeta, isValidDocId, serializeDoc, updateMeta } from "@/lib/firestore/helpers";
+import {
+  GLOBAL_INVOICE_COUNTER_ID,
+  formatInvoiceNumber,
+  getInvoice,
+  parseInvoiceSequence,
+  suggestInvoiceNumber,
+} from "@/lib/data/invoices";
 import { invoiceInputSchema, type InvoiceInput } from "@/lib/validators/invoice";
 import { getSettings } from "@/lib/settings";
 import { getBooking } from "@/lib/data/bookings";
-import { createInvoiceStorageConfig, invoiceObjectStorageError } from "@/lib/r2/invoice-storage";
+import {
+  createInvoiceStorageConfig,
+  deleteInvoiceStorageObjects,
+  invoiceObjectStorageError,
+} from "@/lib/r2/invoice-storage";
 import type { Invoice, InvoiceAttachment, InvoicePayment, InvoiceStatus } from "@/types/models";
 import type { Role } from "@/types/roles";
 
@@ -29,6 +39,8 @@ const DOCUMENT_TYPES = {
   "image/webp": "webp",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
 } satisfies Record<InvoiceAttachment["contentType"], string>;
+
+class InvoiceUserError extends Error {}
 
 function isInvoiceDocumentType(contentType: string): contentType is InvoiceAttachment["contentType"] {
   return Object.hasOwn(DOCUMENT_TYPES, contentType);
@@ -131,6 +143,17 @@ function invoiceYear(issueDate: string) {
   return /^\d{4}-/.test(issueDate) ? issueDate.slice(0, 4) : todayIST().slice(0, 4);
 }
 
+export async function getSuggestedInvoiceNumberForDate(
+  issueDate: string,
+): Promise<{ ok: true; invoiceNo: string; year: string } | { ok: false; error: string }> {
+  await requireModuleEditor("invoices", MANAGE);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) {
+    return { ok: false, error: "Invalid invoice date" };
+  }
+  const invoiceNo = await suggestInvoiceNumber(issueDate);
+  return { ok: true, invoiceNo, year: issueDate.slice(0, 4) };
+}
+
 export async function createInvoice(input: unknown): Promise<Result> {
   const user = await requireModuleEditor("invoices", MANAGE);
   const parsed = invoiceInputSchema.safeParse(input);
@@ -155,20 +178,51 @@ export async function createInvoice(input: unknown): Promise<Result> {
   if (data.bookingId && !(await getBooking(data.bookingId))) {
     return { ok: false, error: "The selected booking could not be found" };
   }
-  const counterRef = adminDb.collection(COL.counters).doc(`invoice-${invoiceYear(data.issueDate)}`);
+  const globalCounterRef = adminDb.collection(COL.counters).doc(GLOBAL_INVOICE_COUNTER_ID);
+  const legacyCounterRef = adminDb.collection(COL.counters).doc(`invoice-${todayIST().slice(0, 4)}`);
   const invoiceRef = adminDb.collection(COL.invoices).doc();
   const invoices = adminDb.collection(COL.invoices);
 
   try {
     const invoiceNo = await adminDb.runTransaction(async (tx) => {
-      const counter = await tx.get(counterRef);
-      const next = ((counter.data()?.value as number | undefined) ?? 0) + 1;
-      const candidate = data.invoiceNo || formatInvoiceNumber(invoiceYear(data.issueDate), next);
-      const duplicate = await tx.get(invoices.where("invoiceNo", "==", candidate).where("isDeleted", "==", false));
-      if (!duplicate.empty) throw new Error("An invoice with this number already exists");
+      const year = invoiceYear(data.issueDate);
+      const [globalCounterSnap, legacyCounterSnap, activeInvoicesSnap] = await Promise.all([
+        tx.get(globalCounterRef),
+        tx.get(legacyCounterRef),
+        tx.get(invoices.where("isDeleted", "==", false).select("invoiceNo")),
+      ]);
+      let maxExistingSeq = 0;
+      const existingNos = new Set<string>();
+      for (const doc of activeInvoicesSnap.docs) {
+        const no = String(doc.data()?.invoiceNo ?? "");
+        if (no) existingNos.add(no);
+        const parsedSeq = parseInvoiceSequence(no);
+        if (parsedSeq && parsedSeq.seq > maxExistingSeq) {
+          maxExistingSeq = parsedSeq.seq;
+        }
+      }
+      const currentVal = Math.max(
+        (globalCounterSnap.data()?.value as number | undefined) ?? 0,
+        (legacyCounterSnap.data()?.value as number | undefined) ?? 0,
+        maxExistingSeq,
+      );
+      const next = currentVal + 1;
+      const parsedInputNo = data.invoiceNo ? parseInvoiceSequence(data.invoiceNo) : null;
+      // If invoiceNo is empty or carries an auto-format year that differs from the selected issueDate year,
+      // generate the authoritative global sequence number with the selected issueDate year.
+      const candidate =
+        !data.invoiceNo || (parsedInputNo && parsedInputNo.year !== year)
+          ? formatInvoiceNumber(year, next)
+          : data.invoiceNo;
+      if (existingNos.has(candidate)) throw new Error("An invoice with this number already exists");
+
+      const parsedCandidate = parseInvoiceSequence(candidate);
+      const nextCounterVal = parsedCandidate
+        ? Math.max(currentVal, parsedCandidate.seq)
+        : next;
 
       const invoice = buildInvoice(data, candidate, business, settings.fx.rates);
-      tx.set(counterRef, { value: next });
+      tx.set(globalCounterRef, { value: nextCounterVal }, { merge: true });
       tx.set(invoiceRef, { ...invoice, ...createMeta(user) });
       tx.set(
         adminDb.collection(COL.auditLogs).doc(),
@@ -231,9 +285,8 @@ export async function createStrangerInvoice(input: unknown, sessionId: string): 
       }
 
       const assignedNo = session.invoiceNo;
-      const sessionYear = typeof session.year === "string" ? session.year : invoiceYear(data.issueDate);
       const sessionSeq = typeof session.seq === "number" ? session.seq : 0;
-      const counterRef = adminDb.collection(COL.counters).doc(`invoice-${sessionYear}`);
+      const counterRef = adminDb.collection(COL.counters).doc(GLOBAL_INVOICE_COUNTER_ID);
       const counterSnap = await tx.get(counterRef);
       const currentCounterVal = (counterSnap.data()?.value as number | undefined) ?? 0;
 
@@ -530,15 +583,91 @@ export async function uploadInvoiceDocument(formData: FormData) {
 }
 
 export async function deleteInvoice(id: string): Promise<Result> {
-  const user = await requireModuleEditor("invoices", MANAGE);
-  const invoice = await getInvoice(id);
-  if (!invoice) return { ok: false, error: "Invoice not found" };
-  await adminDb.collection(COL.invoices).doc(id).update({
-    ...deleteMeta(user),
-  });
-  revalidatePath("/invoices");
-  revalidatePath("/finance");
-  revalidatePath("/");
-  revalidatePath(`/invoices/${id}`);
-  return { ok: true, id };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid invoice ID" };
+  try {
+    const user = await requireModuleEditor("invoices", MANAGE);
+    const invoiceRef = adminDb.collection(COL.invoices).doc(id);
+    const invoicesCol = adminDb.collection(COL.invoices);
+    const sessionRef = adminDb.collection(COL.counters).doc("invoice-stranger-session");
+
+    const deletedInvoice = await adminDb.runTransaction(async (tx) => {
+      const invoiceSnap = await tx.get(invoiceRef);
+      if (!invoiceSnap.exists || invoiceSnap.data()?.isDeleted) {
+        throw new InvoiceUserError("Invoice not found");
+      }
+
+      const invoice = serializeDoc<Invoice>(invoiceSnap);
+      const parsedNo = parseInvoiceSequence(invoice.invoiceNo);
+      const globalCounterRef = adminDb.collection(COL.counters).doc(GLOBAL_INVOICE_COUNTER_ID);
+
+      const [globalCounterSnap, sessionSnap, activeInvoicesSnap] = await Promise.all([
+        tx.get(globalCounterRef),
+        tx.get(sessionRef),
+        parsedNo
+          ? tx.get(invoicesCol.where("isDeleted", "==", false).select("invoiceNo"))
+          : Promise.resolve(null),
+      ]);
+
+      if (parsedNo && activeInvoicesSnap) {
+        const currentGlobalVal = (globalCounterSnap.data()?.value as number | undefined) ?? 0;
+        if (parsedNo.seq >= currentGlobalVal) {
+          let maxRemainingSeq = 0;
+          for (const doc of activeInvoicesSnap.docs) {
+            if (doc.id === id) continue;
+            const other = parseInvoiceSequence(String(doc.data()?.invoiceNo ?? ""));
+            if (other && other.seq > maxRemainingSeq) {
+              maxRemainingSeq = other.seq;
+            }
+          }
+          tx.set(globalCounterRef, { value: maxRemainingSeq }, { merge: true });
+        }
+      }
+
+      const sessionData = sessionSnap.data();
+      if (
+        invoice.strangerSessionId
+        && sessionData?.active
+        && sessionData.sessionId === invoice.strangerSessionId
+      ) {
+        const currentCount = typeof sessionData.invoiceCount === "number" ? sessionData.invoiceCount : 0;
+        tx.set(
+          sessionRef,
+          {
+            invoiceCount: Math.max(0, currentCount - 1),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+
+      tx.delete(invoiceRef);
+      tx.set(
+        adminDb.collection(COL.auditLogs).doc(),
+        auditEntry(user, "invoice.delete", "invoice", id, {
+          invoiceNo: invoice.invoiceNo,
+          total: invoice.total,
+        }),
+      );
+      return invoice;
+    });
+
+    const attachmentPaths = (deletedInvoice.attachments ?? [])
+      .map((a) => a.objectPath)
+      .filter((p): p is string => typeof p === "string" && p.startsWith("invoice-documents/"));
+    await deleteInvoiceStorageObjects(attachmentPaths, "deleteInvoice");
+
+    revalidatePath("/invoices");
+    revalidatePath("/invoices/new");
+    revalidatePath("/invoices/strangers");
+    revalidatePath("/finance");
+    revalidatePath("/");
+    revalidatePath(`/invoices/${id}`);
+    return { ok: true, id };
+  } catch (error) {
+    if (error instanceof InvoiceUserError) {
+      return { ok: false, error: error.message };
+    }
+    console.error("[deleteInvoice]", error);
+    return { ok: false, error: "Could not delete invoice. Please try again." };
+  }
 }

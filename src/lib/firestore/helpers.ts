@@ -93,6 +93,10 @@ export function serializeDoc<T>(snap: DocumentSnapshot): T {
 /* ---------- small utilities ---------- */
 export const toSearchName = (s: string) => s.trim().toLowerCase();
 
+export function isValidDocId(id: unknown): id is string {
+  return typeof id === "string" && id.trim().length > 0 && !id.includes("/") && id.length <= 128;
+}
+
 /** "2026-10" in India time, so month buckets match how you think about months */
 export function monthKey(d: Date = new Date()) {
   const p = new Intl.DateTimeFormat("en-US", {

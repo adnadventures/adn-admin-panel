@@ -8,7 +8,7 @@ import {
   COL,
   auditEntry,
   createMeta,
-  deleteMeta,
+  isValidDocId,
   serializeDoc,
   updateMeta,
 } from "@/lib/firestore/helpers";
@@ -131,26 +131,31 @@ export async function updateCrmLead(id: string, raw: LeadInput): Promise<Result>
 }
 
 export async function deleteCrmLead(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
-  const docRef = adminDb.collection(COL.crmLeads).doc(id);
-  const snap = await docRef.get();
-  if (!snap.exists) return { ok: false, error: "Lead not found" };
-  if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
-    return { ok: false, error: "You can only delete your own leads" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid lead ID" };
+  try {
+    const user = await requireModuleEditor("crm");
+    const docRef = adminDb.collection(COL.crmLeads).doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Lead not found" };
+    if (!canEmployeeAccessLead(user, snap.data() as CrmLead)) {
+      return { ok: false, error: "You can only delete your own leads" };
+    }
+
+    const batch = adminDb.batch();
+    batch.delete(docRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_lead.delete", "crmLead", id)
+    );
+
+    await batch.commit();
+    revalidatePath("/crm/leads");
+    revalidatePath("/crm");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmLead]", error);
+    return { ok: false, error: "Could not delete lead. Please try again." };
   }
-
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(docRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_lead.delete", "crmLead", id)
-  );
-
-  await batch.commit();
-  revalidatePath("/crm/leads");
-  revalidatePath("/crm");
-  return { ok: true };
 }
 
 export async function convertCrmLead(raw: ConvertLeadInput): Promise<Result> {
@@ -344,23 +349,28 @@ export async function updateCrmAccount(id: string, raw: AccountInput): Promise<R
 }
 
 export async function deleteCrmAccount(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
-  const docRef = adminDb.collection(COL.crmAccounts).doc(id);
-  const snap = await docRef.get();
-  if (!snap.exists) return { ok: false, error: "Account not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid account ID" };
+  try {
+    const user = await requireModuleEditor("crm");
+    const docRef = adminDb.collection(COL.crmAccounts).doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Account not found" };
 
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(docRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_account.delete", "crmAccount", id)
-  );
+    const batch = adminDb.batch();
+    batch.delete(docRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_account.delete", "crmAccount", id)
+    );
 
-  await batch.commit();
-  revalidatePath("/crm/accounts");
-  revalidatePath("/crm");
-  return { ok: true };
+    await batch.commit();
+    revalidatePath("/crm/accounts");
+    revalidatePath("/crm");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmAccount]", error);
+    return { ok: false, error: "Could not delete account. Please try again." };
+  }
 }
 
 /* =========================================================================
@@ -429,23 +439,28 @@ export async function updateCrmContact(id: string, raw: ContactInput): Promise<R
 }
 
 export async function deleteCrmContact(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
-  const docRef = adminDb.collection(COL.crmContacts).doc(id);
-  const snap = await docRef.get();
-  if (!snap.exists) return { ok: false, error: "Contact not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid contact ID" };
+  try {
+    const user = await requireModuleEditor("crm");
+    const docRef = adminDb.collection(COL.crmContacts).doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Contact not found" };
 
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(docRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_contact.delete", "crmContact", id)
-  );
+    const batch = adminDb.batch();
+    batch.delete(docRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_contact.delete", "crmContact", id)
+    );
 
-  await batch.commit();
-  revalidatePath("/crm/contacts");
-  revalidatePath("/crm");
-  return { ok: true };
+    await batch.commit();
+    revalidatePath("/crm/contacts");
+    revalidatePath("/crm");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmContact]", error);
+    return { ok: false, error: "Could not delete contact. Please try again." };
+  }
 }
 
 /* =========================================================================
@@ -554,23 +569,28 @@ export async function updateCrmDealStage(
 }
 
 export async function deleteCrmDeal(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
-  const docRef = adminDb.collection(COL.crmDeals).doc(id);
-  const snap = await docRef.get();
-  if (!snap.exists) return { ok: false, error: "Deal not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid deal ID" };
+  try {
+    const user = await requireModuleEditor("crm");
+    const docRef = adminDb.collection(COL.crmDeals).doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Deal not found" };
 
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(docRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_deal.delete", "crmDeal", id)
-  );
+    const batch = adminDb.batch();
+    batch.delete(docRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_deal.delete", "crmDeal", id)
+    );
 
-  await batch.commit();
-  revalidatePath("/crm/deals");
-  revalidatePath("/crm");
-  return { ok: true };
+    await batch.commit();
+    revalidatePath("/crm/deals");
+    revalidatePath("/crm");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmDeal]", error);
+    return { ok: false, error: "Could not delete deal. Please try again." };
+  }
 }
 
 /* =========================================================================
@@ -634,23 +654,28 @@ export async function completeCrmActivity(id: string): Promise<Result> {
 }
 
 export async function deleteCrmActivity(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
-  const docRef = adminDb.collection(COL.crmActivities).doc(id);
-  const snap = await docRef.get();
-  if (!snap.exists) return { ok: false, error: "Activity not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid activity ID" };
+  try {
+    const user = await requireModuleEditor("crm");
+    const docRef = adminDb.collection(COL.crmActivities).doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Activity not found" };
 
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(docRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_activity.delete", "crmActivity", id)
-  );
+    const batch = adminDb.batch();
+    batch.delete(docRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_activity.delete", "crmActivity", id)
+    );
 
-  await batch.commit();
-  revalidatePath("/crm/activities");
-  revalidatePath("/crm");
-  return { ok: true };
+    await batch.commit();
+    revalidatePath("/crm/activities");
+    revalidatePath("/crm");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmActivity]", error);
+    return { ok: false, error: "Could not delete activity. Please try again." };
+  }
 }
 
 /* =========================================================================
@@ -706,22 +731,27 @@ export async function createCrmQuote(raw: QuoteInput): Promise<Result> {
 }
 
 export async function deleteCrmQuote(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
-  const docRef = adminDb.collection(COL.crmQuotes).doc(id);
-  const snap = await docRef.get();
-  if (!snap.exists) return { ok: false, error: "Quote not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid quote ID" };
+  try {
+    const user = await requireModuleEditor("crm");
+    const docRef = adminDb.collection(COL.crmQuotes).doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Quote not found" };
 
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(docRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_quote.delete", "crmQuote", id)
-  );
+    const batch = adminDb.batch();
+    batch.delete(docRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_quote.delete", "crmQuote", id)
+    );
 
-  await batch.commit();
-  revalidatePath("/crm/quotes");
-  return { ok: true };
+    await batch.commit();
+    revalidatePath("/crm/quotes");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmQuote]", error);
+    return { ok: false, error: "Could not delete quote. Please try again." };
+  }
 }
 
 /* =========================================================================
@@ -760,22 +790,27 @@ export async function createCrmOrder(raw: OrderInput): Promise<Result> {
 }
 
 export async function deleteCrmOrder(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
-  const docRef = adminDb.collection(COL.crmOrders).doc(id);
-  const snap = await docRef.get();
-  if (!snap.exists) return { ok: false, error: "Order not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid order ID" };
+  try {
+    const user = await requireModuleEditor("crm");
+    const docRef = adminDb.collection(COL.crmOrders).doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Order not found" };
 
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(docRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_order.delete", "crmOrder", id)
-  );
+    const batch = adminDb.batch();
+    batch.delete(docRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_order.delete", "crmOrder", id)
+    );
 
-  await batch.commit();
-  revalidatePath("/crm/orders");
-  return { ok: true };
+    await batch.commit();
+    revalidatePath("/crm/orders");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmOrder]", error);
+    return { ok: false, error: "Could not delete order. Please try again." };
+  }
 }
 
 /* =========================================================================
@@ -1033,40 +1068,45 @@ export async function renameCrmStage(id: string, name: string): Promise<Result> 
 
 
 export async function deleteCrmStage(id: string): Promise<Result> {
-  const user = await requireModuleEditor("crm");
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid stage ID" };
+  try {
+    const user = await requireModuleEditor("crm");
 
-  // Validate if stage has leads
-  const leadSnap = await adminDb
-    .collection(COL.crmLeads)
-    .where("stageId", "==", id)
-    .where("isDeleted", "==", false)
-    .limit(1)
-    .get();
+    // Validate if stage has leads
+    const leadSnap = await adminDb
+      .collection(COL.crmLeads)
+      .where("stageId", "==", id)
+      .where("isDeleted", "==", false)
+      .limit(1)
+      .get();
 
-  if (!leadSnap.empty) {
-    return {
-      ok: false,
-      error: "Cannot delete stage containing leads. Please move existing leads to another stage first.",
-    };
+    if (!leadSnap.empty) {
+      return {
+        ok: false,
+        error: "Cannot delete stage containing leads. Please move existing leads to another stage first.",
+      };
+    }
+
+    const stageRef = adminDb.collection(COL.crmStages).doc(id);
+    const stageSnap = await stageRef.get();
+    if (!stageSnap.exists || stageSnap.data()?.isDeleted) {
+      return { ok: false, error: "Stage not found" };
+    }
+
+    const batch = adminDb.batch();
+    batch.delete(stageRef);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "crm_stage.delete", "crmStage", id)
+    );
+
+    await batch.commit();
+    revalidatePath("/crm");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteCrmStage]", error);
+    return { ok: false, error: "Could not delete stage. Please try again." };
   }
-
-  const stageRef = adminDb.collection(COL.crmStages).doc(id);
-  const stageSnap = await stageRef.get();
-  if (!stageSnap.exists) {
-    return { ok: false, error: "Stage not found" };
-  }
-
-  const meta = deleteMeta(user);
-  const batch = adminDb.batch();
-  batch.update(stageRef, meta);
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "crm_stage.delete", "crmStage", id)
-  );
-
-  await batch.commit();
-  revalidatePath("/crm");
-  return { ok: true };
 }
 
 /* =========================================================================

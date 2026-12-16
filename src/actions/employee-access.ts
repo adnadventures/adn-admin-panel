@@ -227,14 +227,31 @@ export async function deleteEmployee(uid: string): Promise<ActionResult> {
   await requireUser(["admin"]);
   if (!uid || uid.length > 128) return { ok: false, error: "Invalid employee account" };
 
-  const employee = await adminAuth.getUser(uid);
-  if (employee.customClaims?.role !== "employee") {
-    return { ok: false, error: "Employee account not found" };
-  }
+  try {
+    const employee = await adminAuth.getUser(uid);
+    if (employee.customClaims?.role !== "employee") {
+      return { ok: false, error: "Employee account not found" };
+    }
 
-  await adminAuth.deleteUser(uid);
-  revalidatePath("/settings");
-  return { ok: true };
+    await adminAuth.deleteUser(uid);
+
+    // Permanently remove any Firestore username mappings for this employee
+    const usernameSnap = await adminDb.collection("usernames").where("uid", "==", uid).get();
+    if (!usernameSnap.empty) {
+      const batch = adminDb.batch();
+      for (const doc of usernameSnap.docs) {
+        batch.delete(doc.ref);
+      }
+      await batch.commit();
+    }
+
+    revalidatePath("/settings");
+    revalidatePath("/employee-performance");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteEmployee]", error);
+    return { ok: false, error: "Could not delete employee account. Please try again." };
+  }
 }
 
 export async function updateEmployeeModules(

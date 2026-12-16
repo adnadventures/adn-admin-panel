@@ -7,7 +7,7 @@ import {
   COL,
   auditEntry,
   createMeta,
-  deleteMeta,
+  isValidDocId,
   serializeDoc,
   toSearchName,
   updateMeta,
@@ -381,31 +381,38 @@ export async function updateVendor(
 }
 
 export async function deleteVendor(id: string): Promise<StatusResult> {
-  const user = await requireModuleEditor("vendors", MANAGE);
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid vendor ID" };
+  try {
+    const user = await requireModuleEditor("vendors", MANAGE);
 
-  const ref = adminDb.collection(COL.vendors).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.isDeleted) {
-    return { ok: false, error: "Vendor not found" };
+    const ref = adminDb.collection(COL.vendors).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data()?.isDeleted) {
+      return { ok: false, error: "Vendor not found" };
+    }
+
+    const current = serializeDoc<Vendor>(snap);
+
+    const batch = adminDb.batch();
+    batch.delete(ref);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "vendor.delete", "vendor", id, {
+        name: current.name,
+        type: current.type,
+      }),
+    );
+
+    await batch.commit();
+
+    revalidatePath("/vendors");
+    revalidatePath(`/vendors/${id}`);
+    revalidatePath("/");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteVendor]", error);
+    return { ok: false, error: "Could not delete vendor. Please try again." };
   }
-
-  const current = serializeDoc<Vendor>(snap);
-
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "vendor.delete", "vendor", id, {
-      name: current.name,
-      type: current.type,
-    }),
-  );
-
-  await batch.commit();
-
-  revalidatePath("/vendors");
-  revalidatePath("/");
-  return { ok: true };
 }
 
 export async function setVendorStatus(

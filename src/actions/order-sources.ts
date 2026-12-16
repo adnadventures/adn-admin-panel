@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
 import {
-  COL, auditEntry, createMeta, deleteMeta, toSearchName, updateMeta,
+  COL, auditEntry, createMeta, isValidDocId, toSearchName, updateMeta,
 } from "@/lib/firestore/helpers";
 import { orderSourceSchema } from "@/lib/validators/order-source";
 import type { ActionResult } from "@/types/action";
@@ -79,35 +79,41 @@ export async function updateOrderSource(id: string, input: unknown): Promise<Act
 }
 
 export async function deleteOrderSource(id: string): Promise<ActionResult> {
-  const user = await requireModuleEditor("order-sources", ALLOWED);
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid source ID" };
+  try {
+    const user = await requireModuleEditor("order-sources", ALLOWED);
 
-  const ref = adminDb.collection(COL.orderSources).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Source not found" };
+    const ref = adminDb.collection(COL.orderSources).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data()?.isDeleted) return { ok: false, error: "Source not found" };
 
-  // Don't delete a source that bookings depend on. Deactivate it instead.
-  const used = await adminDb
-    .collectionGroup("members")
-    .where("sourceId", "==", id)
-    .limit(1)
-    .get();
-  if (!used.empty) {
-    return {
-      ok: false,
-      error: "This source is used by bookings. Mark it Inactive instead of deleting.",
-    };
+    // Don't delete a source that bookings depend on. Deactivate it instead.
+    const used = await adminDb
+      .collectionGroup("members")
+      .where("sourceId", "==", id)
+      .limit(1)
+      .get();
+    if (!used.empty) {
+      return {
+        ok: false,
+        error: "This source is used by bookings. Mark it Inactive instead of deleting.",
+      };
+    }
+
+    const batch = adminDb.batch();
+    batch.delete(ref);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "orderSource.delete", "orderSource", id, { name: snap.data()?.name }),
+    );
+    await batch.commit();
+
+    revalidatePath("/order-sources");
+    return { ok: true };
+  } catch (error) {
+    console.error("[deleteOrderSource]", error);
+    return { ok: false, error: "Could not delete order source. Please try again." };
   }
-
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "orderSource.delete", "orderSource", id, { name: snap.data()?.name }),
-  );
-  await batch.commit();
-
-  revalidatePath("/order-sources");
-  return { ok: true };
 }
 
 /** One-click starter list, only allowed while the list is empty */

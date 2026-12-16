@@ -13,6 +13,7 @@ import {
   createStrangerInvoice,
   deleteInvoice,
   finishStrangerSession,
+  getSuggestedInvoiceNumberForDate,
   updateInvoice,
   uploadInvoiceDocument,
 } from "@/actions/invoices";
@@ -240,6 +241,11 @@ export function InvoiceForm({
   const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
   const [filterCustomer, setFilterCustomer] = useState("");
   const submitLockRef = useRef(false);
+  const yearCacheRef = useRef<Record<string, string>>({
+    [today.slice(0, 4)]: suggestedInvoiceNo,
+  });
+  const lastSuggestedNoRef = useRef(suggestedInvoiceNo);
+  const latestDateReqRef = useRef(0);
   const [uploading, setUploading] = useState(false);
   const [localAttachmentFiles, setLocalAttachmentFiles] = useState<Record<string, File>>({});
   const effectiveInvoiceNo = isStrangerMode && strangerSession ? strangerSession.invoiceNo : suggestedInvoiceNo;
@@ -253,6 +259,39 @@ export function InvoiceForm({
   const payments = useFieldArray({ control, name: "payments" });
   const attachments = useFieldArray({ control, name: "attachments", keyName: "fieldKey" });
   const values = useWatch({ control }) as InvoiceInput;
+
+  useEffect(() => {
+    if (invoice || isStrangerMode) return;
+    const issueDate = values.issueDate;
+    if (!issueDate || !/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) return;
+
+    const selectedYear = issueDate.slice(0, 4);
+    const currentNo = (values.invoiceNo ?? "").trim();
+    const autoMatch = /^ADN-(\d{4})-(\d+)$/.exec(currentNo);
+    const isAutoManaged = !currentNo || currentNo === lastSuggestedNoRef.current || Boolean(autoMatch);
+    if (!isAutoManaged) return;
+    if (autoMatch && autoMatch[1] === selectedYear) return;
+
+    // Immediately keep the global sequence and update only the year segment in the UI
+    if (autoMatch) {
+      const immediateNo = `ADN-${selectedYear}-${autoMatch[2]}`;
+      yearCacheRef.current[selectedYear] = immediateNo;
+      lastSuggestedNoRef.current = immediateNo;
+      setValue("invoiceNo", immediateNo, { shouldDirty: false, shouldValidate: true });
+    }
+
+    const reqId = ++latestDateReqRef.current;
+    void getSuggestedInvoiceNumberForDate(issueDate)
+      .then((res) => {
+        if (reqId !== latestDateReqRef.current || !res.ok) return;
+        yearCacheRef.current[selectedYear] = res.invoiceNo;
+        lastSuggestedNoRef.current = res.invoiceNo;
+        setValue("invoiceNo", res.invoiceNo, { shouldDirty: false, shouldValidate: true });
+      })
+      .catch(() => {
+        // Backend createInvoice still enforces the selected issueDate year + global sequence on submit.
+      });
+  }, [invoice, isStrangerMode, setValue, values.invoiceNo, values.issueDate]);
   const totals = calcTotals({
     lineTotals: [toMinor(Number(values.package.totalPrice) || 0)],
     discount: toMinor(Number(values.discount) || 0),

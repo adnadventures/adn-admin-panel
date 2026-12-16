@@ -6,7 +6,7 @@ import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { requireUser } from "@/lib/auth/session";
 import { toMinor } from "@/lib/finance/currency";
 import { getTargetDateRange } from "@/lib/targets-period";
-import { COL, auditEntry, createMeta, deleteMeta, updateMeta } from "@/lib/firestore/helpers";
+import { COL, auditEntry, createMeta, isValidDocId, updateMeta } from "@/lib/firestore/helpers";
 import { targetInputSchema } from "@/lib/validators/target";
 import type { Target } from "@/types/models";
 
@@ -243,19 +243,25 @@ export async function setTargetStatus(
 }
 
 export async function deleteTarget(id: string): Promise<Result> {
-  const user = await requireTargetManager();
-  const ref = adminDb.collection(COL.targets).doc(id);
-  const snapshot = await ref.get();
-  if (!snapshot.exists || snapshot.data()?.isDeleted) {
-    return { ok: false, error: "Target not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid target ID" };
+  try {
+    const user = await requireTargetManager();
+    const ref = adminDb.collection(COL.targets).doc(id);
+    const snapshot = await ref.get();
+    if (!snapshot.exists || snapshot.data()?.isDeleted) {
+      return { ok: false, error: "Target not found" };
+    }
+    const batch = adminDb.batch();
+    batch.delete(ref);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "target.delete", "target", id, { name: snapshot.data()?.name }),
+    );
+    await batch.commit();
+    refreshTargets();
+    return { ok: true, id };
+  } catch (error) {
+    console.error("[deleteTarget]", error);
+    return { ok: false, error: "Could not delete target. Please try again." };
   }
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "target.delete", "target", id, { name: snapshot.data()?.name }),
-  );
-  await batch.commit();
-  refreshTargets();
-  return { ok: true, id };
 }

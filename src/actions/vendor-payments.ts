@@ -5,7 +5,7 @@ import { z } from "zod";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { CURRENCY_CODES, toMinor } from "@/lib/finance/currency";
-import { COL, auditEntry, createMeta, deleteMeta } from "@/lib/firestore/helpers";
+import { COL, auditEntry, createMeta, isValidDocId } from "@/lib/firestore/helpers";
 import type { Role } from "@/types/roles";
 
 const MANAGE: Role[] = ["admin", "manager"];
@@ -88,6 +88,7 @@ export async function createVendorPayment(input: unknown): Promise<Result> {
 }
 
 export async function deleteVendorPayment(paymentId: string, vendorId: string): Promise<Result> {
+  if (!isValidDocId(paymentId)) return { ok: false, error: "Invalid payment ID" };
   try {
     const user = await requireModuleEditor("vendors", MANAGE);
     const ref = adminDb.collection(COL.vendorPayments).doc(paymentId);
@@ -96,7 +97,7 @@ export async function deleteVendorPayment(paymentId: string, vendorId: string): 
       return { ok: false, error: "Payment record not found" };
     }
     const batch = adminDb.batch();
-    batch.update(ref, deleteMeta(user));
+    batch.delete(ref);
     batch.set(
       adminDb.collection(COL.auditLogs).doc(),
       auditEntry(user, "vendor.payment.delete", "vendor", vendorId, { paymentId }),

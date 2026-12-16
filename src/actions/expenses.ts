@@ -7,11 +7,11 @@ import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { buildMoneyEntry } from "@/lib/finance/fx";
 import { toMinor } from "@/lib/finance/currency";
-import { COL, auditEntry, createMeta, deleteMeta } from "@/lib/firestore/helpers";
+import { COL, auditEntry, createMeta, isValidDocId } from "@/lib/firestore/helpers";
 import { getExpense } from "@/lib/data/expenses";
 import { getBooking } from "@/lib/data/bookings";
 import { getSettings } from "@/lib/settings";
-import { createInvoiceStorageConfig } from "@/lib/r2/invoice-storage";
+import { createInvoiceStorageConfig, deleteInvoiceStorageObjects } from "@/lib/r2/invoice-storage";
 import { expenseInputSchema } from "@/lib/validators/expense";
 import type { ExpenseReceipt } from "@/types/models";
 import type { Role } from "@/types/roles";
@@ -186,24 +186,35 @@ export async function createExpense(formData: FormData): Promise<Result> {
 }
 
 export async function deleteExpense(id: string): Promise<Result> {
-  const user = await requireModuleEditor("finance", MANAGE);
-  const expense = await getExpense(id);
-  if (!expense) return { ok: false, error: "Expense not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid expense ID" };
+  try {
+    const user = await requireModuleEditor("finance", MANAGE);
+    const expense = await getExpense(id);
+    if (!expense) return { ok: false, error: "Expense not found" };
 
-  const batch = adminDb.batch();
-  batch.update(adminDb.collection(COL.transactions).doc(id), deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "expense.delete", "expense", id, {
-      date: expense.date, category: expense.category, amount: expense.money.amount,
-      currency: expense.money.currency,
-      ...(expense.bookingId ? { bookingId: expense.bookingId } : {}),
-    }),
-  );
-  await batch.commit();
-  revalidatePath("/finance");
-  revalidatePath("/company-expenses");
-  revalidatePath("/");
-  if (expense.bookingId) revalidatePath(`/bookings/${expense.bookingId}`);
-  return { ok: true, id };
+    const batch = adminDb.batch();
+    batch.delete(adminDb.collection(COL.transactions).doc(id));
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "expense.delete", "expense", id, {
+        date: expense.date, category: expense.category, amount: expense.money.amount,
+        currency: expense.money.currency,
+        ...(expense.bookingId ? { bookingId: expense.bookingId } : {}),
+      }),
+    );
+    await batch.commit();
+
+    if (expense.receipt?.objectPath && expense.receipt.objectPath.startsWith("finance-expenses/")) {
+      await deleteInvoiceStorageObjects([expense.receipt.objectPath], "deleteExpense");
+    }
+
+    revalidatePath("/finance");
+    revalidatePath("/company-expenses");
+    revalidatePath("/");
+    if (expense.bookingId) revalidatePath(`/bookings/${expense.bookingId}`);
+    return { ok: true, id };
+  } catch (error) {
+    console.error("[deleteExpense]", error);
+    return { ok: false, error: "Could not delete expense. Please try again." };
+  }
 }

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireModule } from "@/lib/auth/session";
 import { CURRENCY_CODES } from "@/lib/finance/currency";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
-import { auditEntry, COL, createMeta, deleteMeta, updateMeta } from "@/lib/firestore/helpers";
+import { auditEntry, COL, createMeta, isValidDocId, updateMeta } from "@/lib/firestore/helpers";
 import type { PayslipStatus, SalaryComponent } from "@/types/models";
 
 const componentSchema = z.object({
@@ -270,21 +270,27 @@ export async function updatePayslipStatus(
 }
 
 export async function deletePayslip(id: string): Promise<Result> {
-  const user = await requireModule("payslips", ["admin", "manager"]);
-  const ref = adminDb.collection(COL.payslips).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.isDeleted) {
-    return { ok: false, error: "Payslip not found" };
+  if (!isValidDocId(id)) return { ok: false, error: "Invalid payslip ID" };
+  try {
+    const user = await requireModule("payslips", ["admin", "manager"]);
+    const ref = adminDb.collection(COL.payslips).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data()?.isDeleted) {
+      return { ok: false, error: "Payslip not found" };
+    }
+
+    const batch = adminDb.batch();
+    batch.delete(ref);
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "payslip.delete", "payslip", id),
+    );
+    await batch.commit();
+
+    revalidatePath("/payslips");
+    return { ok: true, id };
+  } catch (error) {
+    console.error("[deletePayslip]", error);
+    return { ok: false, error: "Could not delete payslip. Please try again." };
   }
-
-  const batch = adminDb.batch();
-  batch.update(ref, deleteMeta(user));
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "payslip.delete", "payslip", id),
-  );
-  await batch.commit();
-
-  revalidatePath("/payslips");
-  return { ok: true, id };
 }

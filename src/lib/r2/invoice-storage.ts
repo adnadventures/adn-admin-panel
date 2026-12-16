@@ -1,5 +1,5 @@
 import "server-only";
-import { S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 type InvoiceStorageConfig =
   | { ok: true; client: S3Client; bucketName: string }
@@ -70,4 +70,44 @@ export function invoiceObjectStorageError(error: unknown): string {
     return "Cloudflare R2 denied access. Check that the invoice R2 credentials have read and write access to the private invoice bucket.";
   }
   return "Cloudflare R2 could not complete the invoice document request. Check the server logs and private bucket configuration.";
+}
+
+/**
+ * Best-effort cleanup for private R2 objects exclusively owned by a deleted Firestore record.
+ * Never throws so an already-committed Firestore deletion is not masked by storage errors.
+ */
+export async function deleteInvoiceStorageObjects(
+  objectPaths: string[],
+  context: string,
+): Promise<void> {
+  const keys = Array.from(new Set(objectPaths.filter((p) => typeof p === "string" && p.trim().length > 0)));
+  if (keys.length === 0) return;
+
+  const storage = createInvoiceStorageConfig();
+  if (!storage.ok) {
+    console.warn(`[${context}] Skipping R2 cleanup: ${storage.error}`);
+    return;
+  }
+
+  try {
+    await Promise.all(
+      keys.map(async (key) => {
+        try {
+          await storage.client.send(
+            new DeleteObjectCommand({
+              Bucket: storage.bucketName,
+              Key: key,
+            }),
+          );
+        } catch (error) {
+          console.error(`[${context}] Failed to delete R2 object`, {
+            key,
+            name: error instanceof Error ? error.name : "UnknownError",
+          });
+        }
+      }),
+    );
+  } finally {
+    storage.client.destroy();
+  }
 }
