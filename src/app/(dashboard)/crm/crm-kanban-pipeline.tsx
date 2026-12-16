@@ -264,14 +264,14 @@ export function CrmKanbanPipeline({
   const activeFilterCount = React.useMemo(() => {
     let count = 0;
     if (filters.stageId !== "all") count++;
-    if (filters.salesperson !== "all") count++;
+    if (!isEmployeeView && filters.salesperson !== "all") count++;
     if (filters.priority !== "all") count++;
     if (filters.status !== "all") count++;
     if (filters.minRevenue || filters.maxRevenue) count++;
     if (filters.createdFrom || filters.createdTo) count++;
     if (filters.closingFrom || filters.closingTo) count++;
     return count;
-  }, [filters]);
+  }, [filters, isEmployeeView]);
 
   // Distinct salesperson list
   const salespersons = React.useMemo(() => {
@@ -382,7 +382,7 @@ export function CrmKanbanPipeline({
       }
 
       // 3. Salesperson Filter
-      if (filters.salesperson !== "all") {
+      if (!isEmployeeView && filters.salesperson !== "all") {
         if ((lead.assignedToName || "Admin") !== filters.salesperson) return false;
       }
 
@@ -1062,7 +1062,11 @@ export function CrmKanbanPipeline({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-1">
+          <div
+            className={`grid grid-cols-2 ${
+              isEmployeeView ? "sm:grid-cols-3 lg:grid-cols-6" : "sm:grid-cols-4 lg:grid-cols-7"
+            } gap-2.5 pt-1`}
+          >
             {/* 1. Stage */}
             <div className="space-y-1">
               <Label className="text-[11px] text-muted-foreground font-medium">Stage</Label>
@@ -1080,22 +1084,24 @@ export function CrmKanbanPipeline({
               </select>
             </div>
 
-            {/* 2. Salesperson */}
-            <div className="space-y-1">
-              <Label className="text-[11px] text-muted-foreground font-medium">Salesperson</Label>
-              <select
-                value={filters.salesperson}
-                onChange={(e) => setFilters({ ...filters, salesperson: e.target.value })}
-                className="h-7 w-full rounded border border-border/70 bg-background px-2 text-xs"
-              >
-                <option value="all">All Salespersons</option>
-                {salespersons.map((sp) => (
-                  <option key={sp} value={sp}>
-                    {sp}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* 2. Salesperson (hidden in Employee view) */}
+            {!isEmployeeView && (
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground font-medium">Salesperson</Label>
+                <select
+                  value={filters.salesperson}
+                  onChange={(e) => setFilters({ ...filters, salesperson: e.target.value })}
+                  className="h-7 w-full rounded border border-border/70 bg-background px-2 text-xs"
+                >
+                  <option value="all">All Salespersons</option>
+                  {salespersons.map((sp) => (
+                    <option key={sp} value={sp}>
+                      {sp}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* 3. Priority */}
             <div className="space-y-1">
