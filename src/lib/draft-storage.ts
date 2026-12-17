@@ -7,6 +7,9 @@ export type StoredDraft<T = unknown> = {
   recordId: string | null;
   updatedAt: number;
   baseServerUpdatedAt: number | null;
+  baseServerRevision?: number;
+  revision?: number;
+  writerId?: string;
   synced: boolean;
   data: T;
 };
@@ -15,6 +18,16 @@ const DB_NAME = "adn_admin_drafts_db";
 const DB_VERSION = 1;
 const STORE_NAME = "drafts";
 const FALLBACK_PREFIX = "adn_draft_fallback:";
+
+function shouldWriteDraft<T>(incoming: StoredDraft<T>, current?: StoredDraft<T>): boolean {
+  if (!current) return true;
+  if (incoming.writerId && current.writerId === incoming.writerId) {
+    return (incoming.revision ?? 0) > (current.revision ?? 0) ||
+      (incoming.revision === current.revision && incoming.synced && !current.synced);
+  }
+  return incoming.updatedAt > current.updatedAt ||
+    (incoming.updatedAt === current.updatedAt && incoming.synced && !current.synced);
+}
 
 export function buildDraftKey(userId: string, module: string, recordId?: string | null): string {
   const safeUser = userId || "anon";
@@ -51,7 +64,13 @@ export async function saveDraft<T>(draft: StoredDraft<T>): Promise<boolean> {
       try {
         const tx = db.transaction(STORE_NAME, "readwrite");
         const store = tx.objectStore(STORE_NAME);
-        store.put(draft);
+        const request = store.get(draft.key);
+        request.onsuccess = () => {
+          if (shouldWriteDraft(draft, request.result as StoredDraft<T> | undefined)) {
+            store.put(draft);
+          }
+        };
+        request.onerror = () => tx.abort();
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
         tx.onabort = () => resolve(false);
@@ -65,7 +84,12 @@ export async function saveDraft<T>(draft: StoredDraft<T>): Promise<boolean> {
 
   // Fallback to localStorage if IndexedDB is unavailable
   try {
-    window.localStorage.setItem(`${FALLBACK_PREFIX}${draft.key}`, JSON.stringify(draft));
+    const storageKey = `${FALLBACK_PREFIX}${draft.key}`;
+    const currentRaw = window.localStorage.getItem(storageKey);
+    const current = currentRaw ? JSON.parse(currentRaw) as StoredDraft<T> : undefined;
+    if (shouldWriteDraft(draft, current)) {
+      window.localStorage.setItem(storageKey, JSON.stringify(draft));
+    }
     return true;
   } catch {
     return false;

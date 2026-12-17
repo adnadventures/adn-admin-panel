@@ -43,6 +43,7 @@ export default async function EditPackageBuilderPage({
       packageId={id}
       initialData={pkg.data}
       serverUpdatedAt={pkg.updatedAt}
+      serverSaveVersion={pkg.saveVersion ?? 0}
     />
   );
 }

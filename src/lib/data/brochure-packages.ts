@@ -15,6 +15,7 @@ export type BrochurePackageRecord = {
   createdBy: string;
   updatedBy: string;
   isDeleted: boolean;
+  saveVersion?: number;
 };
 
 export type BrochurePackageSummary = Omit<BrochurePackageRecord, "data">;

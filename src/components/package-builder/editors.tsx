@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X, Plus, Upload, Trash2 } from 'lucide-react';
 import { uid } from '@/lib/package-builder/brochure-defaults';
 
@@ -163,7 +163,7 @@ export type ListFieldSpec = {
   placeholder: string;
 };
 
-export function ListEditor<T extends { id: string } & Record<string, any>>({
+export function ListEditor<T extends { id: string } & Record<string, string>>({
   label,
   items,
   onChange,
@@ -178,13 +178,28 @@ export function ListEditor<T extends { id: string } & Record<string, any>>({
   newItem?: Record<string, string>;
   addLabel?: string;
 }) {
-  const update = (id: string, key: string, val: string) =>
-    onChange(items.map((it) => (it.id === id ? { ...it, [key]: val } : it)));
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
-  const remove = (id: string) => onChange(items.filter((it) => it.id !== id));
+  const update = (id: string, key: string, val: string) => {
+    const next = itemsRef.current.map((it) => (it.id === id ? { ...it, [key]: val } : it));
+    itemsRef.current = next;
+    onChange(next);
+  };
 
-  const add = () =>
-    onChange([...items, { id: uid(), ...(newItem || { text: '' }) } as unknown as T]);
+  const remove = (id: string) => {
+    const next = itemsRef.current.filter((it) => it.id !== id);
+    itemsRef.current = next;
+    onChange(next);
+  };
+
+  const add = () => {
+    const next = [...itemsRef.current, { id: uid(), ...(newItem || { text: '' }) } as T];
+    itemsRef.current = next;
+    onChange(next);
+  };
 
   return (
     <div className="mb-4">
