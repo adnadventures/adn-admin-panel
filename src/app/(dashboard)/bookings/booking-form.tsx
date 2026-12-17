@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createBooking, updateBooking } from "@/actions/bookings";
+import { useFormDraftRecovery } from "@/lib/use-form-draft";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -77,7 +78,7 @@ export function BookingForm({
   const [mobileNum, setMobileNum] = useState(initialPhone.num);
 
   const {
-    register, control, handleSubmit, setValue, getValues,
+    register, control, handleSubmit, setValue, getValues, reset,
     formState: { errors, isDirty },
   } = useForm<BookingInput>({
     resolver: zodResolver(bookingInputSchema) as Resolver<BookingInput>,
@@ -127,6 +128,20 @@ export function BookingForm({
   const watchedMinPersons = useWatch({ control, name: "minPersons" }) || 1;
   const watchedMaxPersons = useWatch({ control, name: "maxPersons" }) || watchedMinPersons;
   const watchedVendorIds = (useWatch({ control, name: "vendorIds" }) as string[]) || [];
+  const watchedAll = useWatch({ control }) as BookingInput;
+  const { clearDraft } = useFormDraftRecovery({
+    module: "bookings",
+    recordId: booking?.id ?? null,
+    values: watchedAll,
+    isDirty,
+    serverUpdatedAt: booking?.updatedAt ?? null,
+    reset,
+    onRestored: (restored) => {
+      const parts = splitPhone(restored.contactPhone);
+      setCountryCode(parts.code);
+      setMobileNum(parts.num);
+    },
+  });
   const pkg = packages.find((p) => p.id === pid);
   const currency = booking?.currency ?? pkg?.price.currency ?? "INR";
   const symbol = CURRENCIES[currency].symbol;
@@ -195,6 +210,7 @@ export function BookingForm({
           ? await updateBooking(booking.id, input)
           : await createBooking(input);
         if (res.ok) {
+          await clearDraft();
           toast.success(booking ? "Booking updated" : "Booking created");
           router.push(`/bookings/${res.id}`);
         } else {

@@ -37,5 +37,12 @@ export default async function EditPackageBuilderPage({
     );
   }
 
-  return <PackageBuilderView mode="edit" packageId={id} initialData={pkg.data} />;
+  return (
+    <PackageBuilderView
+      mode="edit"
+      packageId={id}
+      initialData={pkg.data}
+      serverUpdatedAt={pkg.updatedAt}
+    />
+  );
 }

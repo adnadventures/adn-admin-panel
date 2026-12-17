@@ -39,7 +39,10 @@ export function CustomerActions({
         open={editOpen}
         onOpenChange={setEditOpen}
         customer={customer}
-        onSaved={() => router.refresh()}
+        onSaved={() => {
+          window.sessionStorage.removeItem("adn:customers:list-state");
+          router.refresh();
+        }}
       />}
       <ConfirmDialog
         open={delOpen}
@@ -48,8 +51,11 @@ export function CustomerActions({
         description="Past bookings and invoices keep their history."
         onConfirm={async () => {
           const res = await deleteCustomer(customer.id);
-          if (res.ok) { toast.success("Customer deleted"); router.replace("/customers"); }
-          else toast.error(res.error);
+          if (res.ok) {
+            window.sessionStorage.removeItem("adn:customers:list-state");
+            toast.success("Customer deleted");
+            router.replace("/customers");
+          } else toast.error(res.error);
         }}
       />
     </>

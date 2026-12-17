@@ -63,6 +63,7 @@ import {
   type VendorFormValues,
 } from "@/lib/validators/vendor";
 import type { Vendor, VendorImage } from "@/types/models";
+import { useFormDraftRecovery } from "@/lib/use-form-draft";
 import { DestinationAutocomplete } from "./destination-autocomplete";
 import { VendorImageUploader } from "./vendor-image-uploader";
 import { BusImageUploader } from "./bus-image-uploader";
@@ -84,7 +85,8 @@ export function VendorForm({ vendor }: { vendor: Vendor | null }) {
     control,
     handleSubmit,
     setValue,
-    formState: { errors },
+    reset,
+    formState: { errors, isDirty },
   } = useForm<VendorFormValues>({
     resolver: zodResolver(vendorFormSchema) as any,
     defaultValues: {
@@ -192,6 +194,16 @@ export function VendorForm({ vendor }: { vendor: Vendor | null }) {
     name: "hotelDetails.mealPlans",
   }) || [];
 
+  const watchedAll = useWatch({ control }) as VendorFormValues;
+  const { clearDraft } = useFormDraftRecovery({
+    module: "vendors",
+    recordId: vendor?.id ?? null,
+    values: watchedAll,
+    isDirty,
+    serverUpdatedAt: vendor?.updatedAt ?? null,
+    reset,
+  });
+
   const computedTotalBuses = watchedBuses?.length ?? 0;
   const computedTotalSeats =
     watchedBuses?.reduce(
@@ -248,6 +260,7 @@ export function VendorForm({ vendor }: { vendor: Vendor | null }) {
           return;
         }
 
+        await clearDraft();
         toast.success(
           isEditing
             ? "Vendor updated successfully"

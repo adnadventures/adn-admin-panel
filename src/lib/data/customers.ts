@@ -1,5 +1,4 @@
 import "server-only";
-import { FieldPath } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
 import type { Customer } from "@/types/models";
@@ -10,12 +9,70 @@ export type CustomersPage = {
   nextCursor: string | null;
 };
 
-function isMissingIndexError(error: unknown): boolean {
-  if (!(error instanceof Error) || !("code" in error)) return false;
-  return (
-    (error.code === 9 || error.code === "failed-precondition" || error.code === "FAILED_PRECONDITION") &&
-    /requires an index/i.test(error.message)
+type CustomerWithMeta = CustomersPage["items"][number];
+
+function isValidInvoiceNumber(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^(?:[-—–]+|n\/?a|none|null|undefined)$/i.test(trimmed)) return false;
+  return /\d/.test(trimmed);
+}
+
+function tokenizeInvoiceNumber(value: string): Array<string | number> {
+  const tokens: Array<string | number> = [];
+  const matches = value.trim().toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
+  for (const part of matches) {
+    if (/^\d+$/.test(part)) {
+      tokens.push(Number.parseInt(part, 10));
+    } else {
+      tokens.push(part);
+    }
+  }
+  return tokens;
+}
+
+export function compareInvoiceNumbers(a: string, b: string): number {
+  const ta = tokenizeInvoiceNumber(a);
+  const tb = tokenizeInvoiceNumber(b);
+  const len = Math.min(ta.length, tb.length);
+  for (let i = 0; i < len; i++) {
+    const va = ta[i];
+    const vb = tb[i];
+    if (typeof va === "number" && typeof vb === "number") {
+      if (va !== vb) return va - vb;
+    } else if (typeof va === "string" && typeof vb === "string") {
+      const cmp = va.localeCompare(vb);
+      if (cmp !== 0) return cmp;
+    } else {
+      return typeof va === "number" ? -1 : 1;
+    }
+  }
+  if (ta.length !== tb.length) return ta.length - tb.length;
+  return a.localeCompare(b);
+}
+
+function compareCustomersByInvoice(a: CustomerWithMeta, b: CustomerWithMeta): number {
+  const aInv = a.invoiceNumbers.find(isValidInvoiceNumber) ?? null;
+  const bInv = b.invoiceNumbers.find(isValidInvoiceNumber) ?? null;
+
+  if (aInv && bInv) {
+    const invCmp = compareInvoiceNumbers(aInv, bInv);
+    if (invCmp !== 0) return invCmp;
+  } else if (aInv && !bInv) {
+    return -1;
+  } else if (!aInv && bInv) {
+    return 1;
+  }
+
+  const nameCmp = (a.searchName || a.name.toLowerCase()).localeCompare(
+    b.searchName || b.name.toLowerCase(),
   );
+  if (nameCmp !== 0) return nameCmp;
+
+  const snoCmp = (a.sourceSno ?? Number.MAX_SAFE_INTEGER) - (b.sourceSno ?? Number.MAX_SAFE_INTEGER);
+  if (snoCmp !== 0) return snoCmp;
+
+  return a.id.localeCompare(b.id);
 }
 
 /** Strips the encrypted ID numbers so they can never reach the browser */
@@ -38,128 +95,93 @@ export async function getCustomer(id: string): Promise<Customer | null> {
 }
 
 /**
- * Alphabetical, prefix search on name. If the search is 3+ digits it searches phone instead.
- * cursor = "<last value>|<last doc id>"
+ * Returns customers sorted by associated invoice number (ascending, structured numeric order),
+ * with customers lacking a valid invoice reference placed after those with invoice numbers.
+ * Prefix search on name, or phone when 3+ digits are entered.
+ * cursor = numeric offset string for the next page.
  */
 export async function listCustomersPage(rawQuery = "", cursor?: string | null): Promise<CustomersPage> {
   const q = rawQuery.trim().toLowerCase();
   const digits = q.replace(/[\s+-]/g, "");
   const byPhone = /^\d{3,}$/.test(digits);
-  const field = byPhone ? "phoneDigits" : "searchName";
   const term = byPhone ? digits : q;
+  const offset = cursor ? Math.max(0, Number.parseInt(cursor, 10) || 0) : 0;
 
-  const buildQuery = (excludeDeleted: boolean, after?: string | null) => {
-    let query: FirebaseFirestore.Query = adminDb.collection(COL.customers);
-    if (excludeDeleted) query = query.where("isDeleted", "==", false);
-    query = query.orderBy(field).orderBy(FieldPath.documentId());
-    if (term) query = query.where(field, ">=", term).where(field, "<", term + "\uf8ff");
-    if (after) {
-      const i = after.lastIndexOf("|");
-      query = query.startAfter(after.slice(0, i), after.slice(i + 1));
-    }
-    return query;
-  };
+  const [customersSnap, membershipsSnap, invoicesSnap] = await Promise.all([
+    adminDb.collection(COL.customers).where("isDeleted", "==", false).get(),
+    adminDb.collectionGroup("members").get(),
+    adminDb.collection(COL.invoices).where("isDeleted", "==", false).get(),
+  ]);
 
-  let docs: FirebaseFirestore.QueryDocumentSnapshot[];
-  let hasMore: boolean;
-  try {
-    const snap = await buildQuery(true, cursor).limit(PAGE_SIZE + 1).get();
-    docs = snap.docs.slice(0, PAGE_SIZE);
-    hasMore = snap.docs.length > PAGE_SIZE;
-  } catch (error) {
-    if (!isMissingIndexError(error)) throw error;
-
-    const matchingDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
-    let scanCursor = cursor;
-    let exhausted = false;
-    while (matchingDocs.length <= PAGE_SIZE && !exhausted) {
-      const snap = await buildQuery(false, scanCursor).limit(PAGE_SIZE + 1).get();
-      for (const doc of snap.docs) {
-        if (doc.data().isDeleted === false) matchingDocs.push(doc);
-        if (matchingDocs.length > PAGE_SIZE) break;
-      }
-      exhausted = snap.docs.length < PAGE_SIZE + 1;
-      const lastScanned = snap.docs[snap.docs.length - 1];
-      if (!exhausted && matchingDocs.length <= PAGE_SIZE && lastScanned) {
-        scanCursor = `${lastScanned.get(field)}|${lastScanned.id}`;
-      }
-    }
-    docs = matchingDocs.slice(0, PAGE_SIZE);
-    hasMore = matchingDocs.length > PAGE_SIZE;
+  let customers = customersSnap.docs.map(toCustomer);
+  if (term) {
+    customers = customers.filter((customer) =>
+      byPhone
+        ? (customer.phoneDigits ?? "").startsWith(term)
+        : (customer.searchName ?? "").startsWith(term),
+    );
   }
 
-  const last = docs[docs.length - 1];
-  const customers = docs.map(toCustomer);
-  const customerIds = customers.map((customer) => customer.id);
+  const matchedCustomerIds = new Set(customers.map((customer) => customer.id));
   const invoiceNumbersByCustomer = new Map(customers.map((customer) => [customer.id, new Set<string>()]));
   const dateOfBirthByCustomer = new Map<string, { date: string; status: string }>();
+  const customersByBooking = new Map<string, Set<string>>();
 
-  if (customers.length > 0) {
-    const memberships = await adminDb.collectionGroup("members")
-      .where("customerId", "in", customerIds)
-      .get();
-    const customersByBooking = new Map<string, Set<string>>();
+  for (const membership of membershipsSnap.docs) {
+    const member = membership.data();
+    const customerId = member.customerId;
+    const bookingId = membership.ref.parent.parent?.id;
+    if (typeof customerId !== "string" || !bookingId || !matchedCustomerIds.has(customerId)) continue;
 
-    for (const membership of memberships.docs) {
-      const member = membership.data();
-      const customerId = member.customerId;
-      const bookingId = membership.ref.parent.parent?.id;
-      if (typeof customerId !== "string" || !bookingId) continue;
-      if (typeof member.dateOfBirth === "string") {
-        const existing = dateOfBirthByCustomer.get(customerId);
-        if (!existing || (member.status === "active" && existing.status !== "active")) {
-          dateOfBirthByCustomer.set(customerId, {
-            date: member.dateOfBirth,
-            status: member.status,
-          });
-        }
+    if (typeof member.dateOfBirth === "string") {
+      const existing = dateOfBirthByCustomer.get(customerId);
+      if (!existing || (member.status === "active" && existing.status !== "active")) {
+        dateOfBirthByCustomer.set(customerId, {
+          date: member.dateOfBirth,
+          status: member.status,
+        });
       }
-      const bookingCustomers = customersByBooking.get(bookingId) ?? new Set<string>();
-      bookingCustomers.add(customerId);
-      customersByBooking.set(bookingId, bookingCustomers);
     }
+    const bookingCustomers = customersByBooking.get(bookingId) ?? new Set<string>();
+    bookingCustomers.add(customerId);
+    customersByBooking.set(bookingId, bookingCustomers);
+  }
 
-    const addInvoices = (invoices: FirebaseFirestore.QuerySnapshot) => {
-      for (const invoice of invoices.docs) {
-        const data = invoice.data();
-        if (data.isDeleted || typeof data.invoiceNo !== "string") continue;
+  for (const invoice of invoicesSnap.docs) {
+    const data = invoice.data();
+    if (data.isDeleted || typeof data.invoiceNo !== "string") continue;
 
-        const directCustomerId = data.customer?.id;
-        if (typeof directCustomerId === "string") {
-          invoiceNumbersByCustomer.get(directCustomerId)?.add(data.invoiceNo);
-        }
-        const bookingId = data.bookingId;
-        if (typeof bookingId === "string") {
-          for (const customerId of customersByBooking.get(bookingId) ?? []) {
-            invoiceNumbersByCustomer.get(customerId)?.add(data.invoiceNo);
-          }
-        }
+    const directCustomerId = data.customer?.id;
+    if (typeof directCustomerId === "string" && matchedCustomerIds.has(directCustomerId)) {
+      invoiceNumbersByCustomer.get(directCustomerId)?.add(data.invoiceNo);
+    }
+    const bookingId = data.bookingId;
+    if (typeof bookingId === "string") {
+      for (const customerId of customersByBooking.get(bookingId) ?? []) {
+        invoiceNumbersByCustomer.get(customerId)?.add(data.invoiceNo);
       }
-    };
-
-    const directInvoices = await adminDb.collection(COL.invoices)
-      .where("customer.id", "in", customerIds)
-      .get();
-    addInvoices(directInvoices);
-
-    const bookingIds = Array.from(customersByBooking.keys());
-    for (let offset = 0; offset < bookingIds.length; offset += 30) {
-      const bookingIdBatch = bookingIds.slice(offset, offset + 30);
-      const bookingInvoices = await adminDb.collection(COL.invoices)
-        .where("bookingId", "in", bookingIdBatch)
-        .get();
-      addInvoices(bookingInvoices);
     }
   }
 
-  return {
-    items: customers.map((customer) => ({
+  const enriched: CustomerWithMeta[] = customers.map((customer) => {
+    const invoices = new Set(invoiceNumbersByCustomer.get(customer.id) ?? []);
+    if (customer.sourceInvoiceNo?.trim()) {
+      invoices.add(customer.sourceInvoiceNo.trim());
+    }
+    return {
       ...customer,
-      invoiceNumbers: Array.from(invoiceNumbersByCustomer.get(customer.id) ?? [])
-        .sort((a, b) => a.localeCompare(b)),
-      dateOfBirth: dateOfBirthByCustomer.get(customer.id)?.date ?? null,
-    })),
-    nextCursor: hasMore && last ? `${last.get(field)}|${last.id}` : null,
+      invoiceNumbers: Array.from(invoices).sort(compareInvoiceNumbers),
+      dateOfBirth: dateOfBirthByCustomer.get(customer.id)?.date ?? customer.dateOfBirth ?? null,
+    };
+  });
+
+  enriched.sort(compareCustomersByInvoice);
+
+  const items = enriched.slice(offset, offset + PAGE_SIZE);
+  const nextOffset = offset + items.length;
+  return {
+    items,
+    nextCursor: nextOffset < enriched.length ? String(nextOffset) : null,
   };
 }
 

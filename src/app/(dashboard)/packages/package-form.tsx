@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/page-header";
 import { CURRENCIES, CURRENCY_CODES, formatMoney, fromMinor, toMinor, type CurrencyCode } from "@/lib/finance/currency";
+import { useFormDraftRecovery } from "@/lib/use-form-draft";
 import {
   GROUP_LABEL, GROUP_TYPES, PACKAGE_STATUSES, STATUS_LABEL,
   packageFormSchema, type PackageFormValues,
@@ -259,7 +260,7 @@ export function PackageForm({
   const [pending, startTransition] = useTransition();
 
   const {
-    register, control, handleSubmit, setValue, getValues,
+    register, control, handleSubmit, setValue, getValues, reset,
     formState: { errors, isDirty },
   } = useForm<PackageFormValues>({
     resolver: zodResolver(packageFormSchema),
@@ -296,6 +297,15 @@ export function PackageForm({
   const price = useWatch({ control, name: "price" });
   const extra = useWatch({ control, name: "extraTiers" });
   const groupType = useWatch({ control, name: "groupType" });
+  const watchedAll = useWatch({ control }) as PackageFormValues;
+  const { clearDraft } = useFormDraftRecovery({
+    module: "packages",
+    recordId: pkg?.id ?? null,
+    values: watchedAll,
+    isDirty,
+    serverUpdatedAt: pkg?.updatedAt ?? null,
+    reset,
+  });
 
   const rate = rates[currency];
 
@@ -331,6 +341,7 @@ export function PackageForm({
       };
       const res = pkg ? await updatePackage(pkg.id, payload) : await createPackage(payload);
       if (res.ok) {
+        await clearDraft();
         toast.success(pkg ? "Package updated" : "Package created");
         router.push(`/packages/${res.id}`);
       } else {

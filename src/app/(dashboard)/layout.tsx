@@ -3,6 +3,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { NavigationHistoryProvider } from "@/components/layout/navigation-history";
 import { NavigationProgress } from "@/components/layout/navigation-progress";
+import { SessionUserProvider } from "@/components/layout/session-user-context";
 import { requireUser } from "@/lib/auth/session";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -24,7 +25,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <Topbar user={user} />
         <main id="main-content" className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto w-full max-w-[1600px]">
-            <NavigationHistoryProvider>{children}</NavigationHistoryProvider>
+            <SessionUserProvider uid={user.uid} role={user.role}>
+              <NavigationHistoryProvider>{children}</NavigationHistoryProvider>
+            </SessionUserProvider>
           </div>
         </main>
       </div>

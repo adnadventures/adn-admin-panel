@@ -60,6 +60,8 @@ import {
   createBrochurePackage,
   updateBrochurePackage,
 } from '@/actions/brochure-packages';
+import { useSessionUser } from '@/components/layout/session-user-context';
+import { buildDraftKey, deleteDraft, loadDraft, saveDraft } from '@/lib/draft-storage';
 import { BrochurePage, buildPageList, getTrainPageCount } from '@/components/package-builder/brochure-pages';
 import './brochure.css';
 import {
@@ -183,12 +185,15 @@ export function PackageBuilderView({
   mode = 'create',
   packageId,
   initialData,
+  serverUpdatedAt,
 }: {
   mode?: 'create' | 'edit';
   packageId?: string;
   initialData?: BrochureData;
+  serverUpdatedAt?: string;
 } = {}) {
   const router = useRouter();
+  const { uid: currentUserId } = useSessionUser();
   const [data, setData] = useState<BrochureData>(() =>
     mode === 'edit' && initialData ? migrateSavedData(initialData) : defaultData(),
   );
@@ -203,16 +208,17 @@ export function PackageBuilderView({
   const [generating, setGenerating] = useState<boolean>(false);
   const [pdfProgress, setPdfProgress] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
+  const [syncStatus, setSyncStatus] = useState<'saved' | 'saving' | 'unsaved' | 'offline' | 'error'>('saved');
   const [loadingRecord, setLoadingRecord] = useState<boolean>(false);
   const [notFoundError, setNotFoundError] = useState<string | null>(
     mode === 'edit' && !initialData ? 'Saved package not found in Firestore.' : null,
   );
   const [hydrated, setHydrated] = useState<boolean>(false);
   const [pagesMenuOpen, setPagesMenuOpen] = useState<boolean>(false);
-  const draftKey =
-    mode === 'edit' && packageId
-      ? `adn_brochure_draft_edit_${packageId}_v1`
-      : 'adn_brochure_draft_create_v1';
+  const draftKey = buildDraftKey(currentUserId, 'package-builder', mode === 'edit' ? packageId : null);
+  const latestDataRef = useRef<BrochureData>(data);
+  const hasUserEditedRef = useRef<boolean>(false);
+  const autoSyncingRef = useRef<boolean>(false);
   const [scale, setScale] = useState<number>(0.5);
   const previewWrap = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
@@ -282,57 +288,193 @@ export function PackageBuilderView({
     };
   }, [pagesMenuOpen]);
 
-  // Hydrate working draft across browser refreshes; Firestore initialData is the source of truth
+  // Keep latest data ref up to date for emergency flushes and async sync
   useEffect(() => {
-    setHydrated(false);
-    if (mode !== 'edit') {
-      try {
-        const draftRaw = window.sessionStorage.getItem(draftKey);
-        if (draftRaw) {
-          setData(migrateSavedData(JSON.parse(draftRaw)));
+    latestDataRef.current = data;
+  }, [data]);
+
+  // Hydrate working draft from durable IndexedDB; never overwrite newer Firestore server data
+  useEffect(() => {
+    let cancelled = false;
+    hasUserEditedRef.current = false;
+
+    const hydrate = async () => {
+      if (mode === 'edit' && !initialData) {
+        setNotFoundError('Saved package not found in Firestore. It may have been deleted.');
+        setLoadingRecord(false);
+        setHydrated(true);
+        return;
+      }
+
+      const serverMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : 0;
+      const validServerMs = Number.isFinite(serverMs) ? serverMs : 0;
+      const draft = await loadDraft<BrochureData>(draftKey);
+      if (cancelled) return;
+
+      if (mode !== 'edit') {
+        if (draft && !draft.synced && draft.data) {
+          setData(migrateSavedData(draft.data));
+          setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'unsaved');
+          toast.info('Recovered unsaved package draft', {
+            description: 'Your previous unfinished package edits were restored.',
+          });
         } else {
           setData(defaultData());
+          setSyncStatus('saved');
         }
-      } catch {
-        setData(defaultData());
+        setLoadingRecord(false);
+        setNotFoundError(null);
+        setHydrated(true);
+        return;
+      }
+
+      if (draft && !draft.synced && draft.data && draft.updatedAt > validServerMs) {
+        setData(migrateSavedData(draft.data));
+        hasUserEditedRef.current = true;
+        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'unsaved');
+        toast.info('Recovered unsaved local changes', {
+          description: 'Restored edits that had not yet synced to Firestore.',
+        });
+      } else {
+        setData(migrateSavedData(initialData));
+        setSyncStatus('saved');
       }
       setLoadingRecord(false);
       setNotFoundError(null);
       setHydrated(true);
-      return;
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, packageId, draftKey, initialData, serverUpdatedAt]);
+
+  // Persist working draft durably in IndexedDB (150ms debounce) + background Firestore sync in edit mode
+  useEffect(() => {
+    if (!hydrated || loadingRecord || notFoundError || !hasUserEditedRef.current) return;
+
+    const serverMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : null;
+    const validServerMs = serverMs && Number.isFinite(serverMs) ? serverMs : null;
+
+    const localTimer = window.setTimeout(() => {
+      void saveDraft({
+        key: draftKey,
+        userId: currentUserId,
+        module: 'package-builder',
+        recordId: mode === 'edit' && packageId ? packageId : null,
+        updatedAt: Date.now(),
+        baseServerUpdatedAt: validServerMs,
+        synced: false,
+        data: latestDataRef.current,
+      });
+    }, 150);
+
+    if (mode !== 'edit' || !packageId) {
+      return () => window.clearTimeout(localTimer);
     }
 
-    if (!initialData) {
-      setNotFoundError('Saved package not found in Firestore. It may have been deleted.');
-      setLoadingRecord(false);
-      setHydrated(true);
-      return;
-    }
-
-    try {
-      const draftRaw = window.sessionStorage.getItem(draftKey);
-      if (draftRaw) {
-        setData(migrateSavedData(JSON.parse(draftRaw)));
-      } else {
-        setData(migrateSavedData(initialData));
+    const cloudTimer = window.setTimeout(async () => {
+      if (autoSyncingRef.current) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
       }
-    } catch {
-      setData(migrateSavedData(initialData));
-    }
-    setLoadingRecord(false);
-    setNotFoundError(null);
-    setHydrated(true);
-  }, [mode, packageId, draftKey, initialData]);
+      autoSyncingRef.current = true;
+      setSyncStatus('saving');
+      try {
+        const snapshot = latestDataRef.current;
+        const res = await updateBrochurePackage(packageId, snapshot);
+        if (res.ok) {
+          await saveDraft({
+            key: draftKey,
+            userId: currentUserId,
+            module: 'package-builder',
+            recordId: packageId,
+            updatedAt: Date.now(),
+            baseServerUpdatedAt: Date.now(),
+            synced: true,
+            data: snapshot,
+          });
+          setSyncStatus('saved');
+        } else {
+          setSyncStatus('error');
+        }
+      } catch {
+        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+      } finally {
+        autoSyncingRef.current = false;
+      }
+    }, 2500);
 
-  // Persist working draft across browser refreshes in sessionStorage (Firestore is permanent store)
+    return () => {
+      window.clearTimeout(localTimer);
+      window.clearTimeout(cloudTimer);
+    };
+  }, [data, draftKey, currentUserId, hydrated, loadingRecord, mode, notFoundError, packageId, serverUpdatedAt]);
+
+  // Emergency flush on pagehide / visibilitychange + automatic retry when back online
   useEffect(() => {
     if (!hydrated || loadingRecord || notFoundError) return;
-    try {
-      window.sessionStorage.setItem(draftKey, JSON.stringify(data));
-    } catch {
-      // ignore storage quota errors during live typing
-    }
-  }, [data, draftKey, hydrated, loadingRecord, notFoundError]);
+
+    const flushNow = () => {
+      if (!hasUserEditedRef.current) return;
+      const serverMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : null;
+      void saveDraft({
+        key: draftKey,
+        userId: currentUserId,
+        module: 'package-builder',
+        recordId: mode === 'edit' && packageId ? packageId : null,
+        updatedAt: Date.now(),
+        baseServerUpdatedAt: serverMs && Number.isFinite(serverMs) ? serverMs : null,
+        synced: false,
+        data: latestDataRef.current,
+      });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+
+    const handleOnline = async () => {
+      if (mode !== 'edit' || !packageId || !hasUserEditedRef.current || autoSyncingRef.current) return;
+      autoSyncingRef.current = true;
+      setSyncStatus('saving');
+      try {
+        const snapshot = latestDataRef.current;
+        const res = await updateBrochurePackage(packageId, snapshot);
+        if (res.ok) {
+          await saveDraft({
+            key: draftKey,
+            userId: currentUserId,
+            module: 'package-builder',
+            recordId: packageId,
+            updatedAt: Date.now(),
+            baseServerUpdatedAt: Date.now(),
+            synced: true,
+            data: snapshot,
+          });
+          setSyncStatus('saved');
+          toast.success('Offline package changes synced to Firestore');
+        } else {
+          setSyncStatus('error');
+        }
+      } catch {
+        setSyncStatus('error');
+      } finally {
+        autoSyncingRef.current = false;
+      }
+    };
+
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [currentUserId, draftKey, hydrated, loadingRecord, mode, notFoundError, packageId, serverUpdatedAt]);
 
   // Responsive preview scaling
   useEffect(() => {
@@ -346,12 +488,15 @@ export function PackageBuilderView({
     return () => window.removeEventListener('resize', fit);
   }, []);
 
-  const set = (fn: (draft: BrochureData) => void) =>
+  const set = (fn: (draft: BrochureData) => void) => {
+    hasUserEditedRef.current = true;
+    setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'unsaved');
     setData((prev) => {
       const next = structuredClone(prev);
       fn(next);
       return next;
     });
+  };
 
   const addDay = () => {
     set((d) => {
@@ -383,14 +528,12 @@ export function PackageBuilderView({
   const reset = () => {
     if (!window.confirm('Clear all fields and reset to default template?')) return;
     const fresh = defaultData();
+    hasUserEditedRef.current = false;
+    setSyncStatus('saved');
     setData(fresh);
     setActive('cover');
     setActiveDay(0);
-    try {
-      window.sessionStorage.removeItem(draftKey);
-    } catch {
-      // ignore
-    }
+    void deleteDraft(draftKey);
   };
 
   const getOverflowingPageLabels = () => {
@@ -422,11 +565,9 @@ export function PackageBuilderView({
         return;
       }
       toast.success(mode === 'edit' ? 'Package updated in Firestore' : 'Package saved to Firestore');
-      try {
-        window.sessionStorage.removeItem(draftKey);
-      } catch {
-        // ignore
-      }
+      hasUserEditedRef.current = false;
+      setSyncStatus('saved');
+      await deleteDraft(draftKey);
       router.push('/package-builder');
       router.refresh();
     } catch (err) {
@@ -698,6 +839,30 @@ export function PackageBuilderView({
               </div>
             )}
           </div>
+
+          <span
+            className={`hidden sm:inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
+              syncStatus === 'saved'
+                ? 'bg-emerald-50 text-emerald-700'
+                : syncStatus === 'saving'
+                  ? 'bg-sky-50 text-sky-700'
+                  : syncStatus === 'offline' || syncStatus === 'error'
+                    ? 'bg-amber-50 text-amber-800'
+                    : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {syncStatus === 'saved'
+              ? mode === 'edit'
+                ? 'Synced'
+                : 'Ready'
+              : syncStatus === 'saving'
+                ? 'Auto-saving…'
+                : syncStatus === 'offline'
+                  ? 'Saved locally (Offline)'
+                  : syncStatus === 'error'
+                    ? 'Saved locally (Retry pending)'
+                    : 'Draft saved locally'}
+          </span>
 
           {mode === 'create' && (
             <button

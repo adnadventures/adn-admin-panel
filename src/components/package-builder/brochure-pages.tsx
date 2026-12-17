@@ -122,6 +122,10 @@ const COVER_FIT_STEPS = [
   { fontScale: 0.56, headerMb: 4, heroMt: 2, subtitleMt: 2, durationMt: 2, pillsMt: 4, pillsGap: 4, featureH: 130, panelPad: 8 },
 ] as const;
 
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 function maxWordLength(text: string): number {
   let max = 0;
   for (const w of text.trim().split(/\s+/)) {
@@ -138,12 +142,16 @@ function getCoverWordWrapStyle(text: string, threshold = 12): React.CSSPropertie
 
 export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
-  const destText = (c.destination || 'KASHMIR').toUpperCase();
-  const subtitleText = c.subtitle ?? '';
-  const hasSubtitle = subtitleText.trim().length > 0;
+  const destText = (c.destination ?? '').trim().toUpperCase();
+  const hasDest = destText.length > 0;
+  const subtitleText = (c.subtitle ?? '').trim();
+  const hasSubtitle = subtitleText.length > 0;
+  const hasDuration = Number(c.nights) > 0 || Number(c.days) > 0;
   const durationLabel = `${c.nights} NIGHTS / ${c.days} DAYS`;
-  const taglineText = c.tagline || 'Explore With ADN';
-  const seatsText = c.seatsLabel || 'Limited Seats Available!';
+  const taglineText = (c.tagline ?? '').trim();
+  const hasTagline = taglineText.length > 0;
+  const seatsText = (c.seatsLabel ?? '').trim();
+  const hasSeats = seatsText.length > 0;
 
   const coverKey = `${destText}\0${subtitleText}\0${durationLabel}\0${taglineText}\0${seatsText}\0${c.headerTag ?? ''}`;
 
@@ -285,65 +293,75 @@ export function CoverPage({ d, pageNum = 1 }: { d: BrochureData; pageNum?: numbe
           ref={heroRef}
           style={activeStep > 0 ? { marginTop: stepCfg.heroMt } : undefined}
         >
-          <h1
-            className="cover-title"
-            style={{
-              fontSize: titleFontSize,
-              lineHeight: destLen > 24 ? 1.18 : 1.14,
-              letterSpacing: destLen > 24 ? '-0.015em' : '-0.03em',
-              ...getCoverWordWrapStyle(destText, 10),
-            }}
-          >
-            {destText}
-          </h1>
+          {hasDest && (
+            <h1
+              className="cover-title"
+              style={{
+                fontSize: titleFontSize,
+                lineHeight: destLen > 24 ? 1.18 : 1.14,
+                letterSpacing: destLen > 24 ? '-0.015em' : '-0.03em',
+                ...getCoverWordWrapStyle(destText, 10),
+              }}
+            >
+              {destText}
+            </h1>
+          )}
           {hasSubtitle && (
             <div
               className="cover-subtitle"
               style={{
                 fontSize: subtitleFontSize,
                 letterSpacing: subtitleLetterSpacing,
-                marginTop: stepCfg.subtitleMt,
+                marginTop: hasDest ? stepCfg.subtitleMt : 0,
                 ...getCoverWordWrapStyle(subtitleText, 12),
               }}
             >
               {subtitleText}
             </div>
           )}
-          <div
-            className="cover-duration"
-            style={{
-              fontSize: durationFontSize,
-              marginTop: hasSubtitle ? stepCfg.durationMt : stepCfg.subtitleMt,
-              ...getCoverWordWrapStyle(durationLabel, 14),
-            }}
-          >
-            {durationLabel}
-          </div>
-          <div
-            className="cover-pills"
-            style={{ marginTop: stepCfg.pillsMt, gap: stepCfg.pillsGap }}
-          >
-            <span
-              className="pill-date"
+          {hasDuration && (
+            <div
+              className="cover-duration"
               style={{
-                fontSize: taglineFontSize,
-                letterSpacing: taglineText.length > 45 ? '0.04em' : '0.1em',
-                ...getCoverWordWrapStyle(taglineText, 14),
+                fontSize: durationFontSize,
+                marginTop: hasSubtitle ? stepCfg.durationMt : stepCfg.subtitleMt,
+                ...getCoverWordWrapStyle(durationLabel, 14),
               }}
             >
-              {taglineText}
-            </span>
-            <span
-              className="pill-seats"
-              style={{
-                fontSize: seatsFontSize,
-                letterSpacing: seatsText.length > 40 ? '0.04em' : '0.08em',
-                ...getCoverWordWrapStyle(seatsText, 14),
-              }}
+              {durationLabel}
+            </div>
+          )}
+          {(hasTagline || hasSeats) && (
+            <div
+              className="cover-pills"
+              style={{ marginTop: stepCfg.pillsMt, gap: stepCfg.pillsGap }}
             >
-              {seatsText}
-            </span>
-          </div>
+              {hasTagline && (
+                <span
+                  className="pill-date"
+                  style={{
+                    fontSize: taglineFontSize,
+                    letterSpacing: taglineText.length > 45 ? '0.04em' : '0.1em',
+                    ...getCoverWordWrapStyle(taglineText, 14),
+                  }}
+                >
+                  {taglineText}
+                </span>
+              )}
+              {hasSeats && (
+                <span
+                  className="pill-seats"
+                  style={{
+                    fontSize: seatsFontSize,
+                    letterSpacing: seatsText.length > 40 ? '0.04em' : '0.08em',
+                    ...getCoverWordWrapStyle(seatsText, 14),
+                  }}
+                >
+                  {seatsText}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div
@@ -410,7 +428,7 @@ const BENTO_ICONS = [
 
 export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
-  const whyItems = d.why.slice(0, 6);
+  const whyItems = d.why.slice(0, 6).filter((w) => hasText(w.title) || hasText(w.desc));
   const contentKey = `${d.whyHeading ?? ''}\0${whyItems.map((w) => `${w.title}:${w.desc}`).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(contentKey);
   return (
@@ -476,22 +494,26 @@ export function WhyPage({ d, pageNum = 2 }: { d: BrochureData; pageNum?: number 
                   <span className="bento-num">0{i + 1}</span>
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <h4
-                    style={{
-                      ...(cardTitleSize && fitLevel === 0 ? { fontSize: cardTitleSize } : {}),
-                      ...getCoverWordWrapStyle(titleText, 14),
-                    }}
-                  >
-                    {w.title}
-                  </h4>
-                  <p
-                    style={{
-                      ...(cardDescSize && fitLevel === 0 ? { fontSize: cardDescSize, lineHeight: 1.4 } : {}),
-                      ...getCoverWordWrapStyle(descText, 16),
-                    }}
-                  >
-                    {w.desc}
-                  </p>
+                  {hasText(w.title) && (
+                    <h4
+                      style={{
+                        ...(cardTitleSize && fitLevel === 0 ? { fontSize: cardTitleSize } : {}),
+                        ...getCoverWordWrapStyle(titleText, 14),
+                      }}
+                    >
+                      {w.title.trim()}
+                    </h4>
+                  )}
+                  {hasText(w.desc) && (
+                    <p
+                      style={{
+                        ...(cardDescSize && fitLevel === 0 ? { fontSize: cardDescSize, lineHeight: 1.4 } : {}),
+                        ...getCoverWordWrapStyle(descText, 16),
+                      }}
+                    >
+                      {w.desc.trim()}
+                    </p>
+                  )}
                 </div>
               </div>
             );
@@ -616,12 +638,12 @@ export function DayPage({
   const hasImgTop = Boolean(day.imgTop);
   const hasImgBottom = Boolean(day.imgBottom);
   const hasNoImages = !hasImgTop && !hasImgBottom;
-  const activitiesList = (day.activities || []).filter((a) => a.text.trim().length > 0);
-  const highlightsList = (day.highlights || []).filter((h) => h.text.trim().length > 0);
-  const showHighlights = day.showHighlights !== false;
-  const activitiesHeading = day.activitiesHeading?.trim() || 'Activities / Places';
-  const highlightsHeading = day.highlightsHeading ?? '';
-  const hasHighlightsHeading = highlightsHeading.trim().length > 0;
+  const activitiesList = (day.activities || []).filter((a) => hasText(a.text));
+  const highlightsList = (day.highlights || []).filter((h) => hasText(h.text));
+  const hasHighlightsHeading = hasText(day.highlightsHeading);
+  const showHighlights = day.showHighlights !== false && (hasHighlightsHeading || highlightsList.length > 0);
+  const activitiesHeading = (day.activitiesHeading ?? '').trim();
+  const highlightsHeading = (day.highlightsHeading ?? '').trim();
   const dayKey = `${title}\0${day.dayNumber}\0${day.title}\0${showHighlights}\0${activitiesHeading}\0${highlightsHeading}\0${hasImgTop}\0${hasImgBottom}\0${activitiesList.map((a) => a.text).join('|')}\0${highlightsList.map((h) => h.text).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(dayKey);
 
@@ -673,18 +695,22 @@ export function DayPage({
             <div className="day-badge-row">
               <span className={`big-day-num ${isTeal ? 'big-day-num--teal' : ''}`}>{numStr}</span>
             </div>
-            <h3 className="itin-title" style={getCoverWordWrapStyle(day.title || '', 16)}>
-              {day.title}
-            </h3>
-            <div
-              className="itin-card-subheading"
-              style={{
-                color: isTeal ? '#0D9488' : '#BE185D',
-                ...getCoverWordWrapStyle(activitiesHeading, 16),
-              }}
-            >
-              {activitiesHeading}
-            </div>
+            {hasText(day.title) && (
+              <h3 className="itin-title" style={getCoverWordWrapStyle(day.title || '', 16)}>
+                {day.title.trim()}
+              </h3>
+            )}
+            {hasText(activitiesHeading) && (
+              <div
+                className="itin-card-subheading"
+                style={{
+                  color: isTeal ? '#0D9488' : '#BE185D',
+                  ...getCoverWordWrapStyle(activitiesHeading, 16),
+                }}
+              >
+                {activitiesHeading}
+              </div>
+            )}
             {activitiesList.length > 0 && (
               <BalancedItinList items={activitiesList} isTeal={isTeal} />
             )}
@@ -732,7 +758,9 @@ export function DayPage({
 
 /* ============ INCLUSIONS & EXCLUSIONS (.page-8) ============ */
 export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
-  const inclKey = `${d.inclusionsHeading ?? ''}\0${d.inclusions.map((x) => x.text).join('|')}\0${d.exclusions.map((x) => x.text).join('|')}`;
+  const validInclusions = d.inclusions.filter((x) => hasText(x.text));
+  const validExclusions = d.exclusions.filter((x) => hasText(x.text));
+  const inclKey = `${d.inclusionsHeading ?? ''}\0${validInclusions.map((x) => x.text).join('|')}\0${validExclusions.map((x) => x.text).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(inclKey);
   return (
     <section
@@ -763,13 +791,13 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
           <div className="inc-box">
             <h3 style={{ fontSize: 22, fontWeight: 800, color: '#0D9488', margin: 0 }}>Inclusions</h3>
             <ul className="inc-list">
-              {d.inclusions.map((x) => (
+              {validInclusions.map((x) => (
                 <li key={x.id}>
                   <svg className="icon" style={{ color: '#10B981', marginTop: 1 }} viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10" />
                     <path d="m9 12 2 2 4-4" />
                   </svg>
-                  <span>{x.text}</span>
+                  <span>{x.text.trim()}</span>
                 </li>
               ))}
             </ul>
@@ -778,13 +806,13 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
           <div className="exc-box">
             <h3 style={{ fontSize: 22, fontWeight: 800, color: '#DC2626', margin: 0 }}>Exclusions</h3>
             <ul className="exc-list">
-              {d.exclusions.map((x) => (
+              {validExclusions.map((x) => (
                 <li key={x.id}>
                   <svg className="icon" style={{ color: '#EF4444', marginTop: 1 }} viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10" />
                     <path d="m15 9-6 6M9 9l6 6" />
                   </svg>
-                  <span>{x.text}</span>
+                  <span>{x.text.trim()}</span>
                 </li>
               ))}
             </ul>
@@ -800,7 +828,11 @@ export function InclPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) 
 /* ============ PACKAGE PRICE (.page-7) ============ */
 export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
-  const rowCount = d.priceRows.length;
+  const validPriceRows = d.priceRows.filter(
+    (r) => hasText(r.persons) || hasText(r.rate) || hasText(r.rooms) || hasText(r.vehicle),
+  );
+  const validPriceNotes = d.priceNotes.filter((n) => hasText(n.text));
+  const rowCount = validPriceRows.length;
   const stackDensityClass =
     rowCount >= 13
       ? 'price-page-stack--xl'
@@ -809,7 +841,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         : rowCount >= 5
           ? 'price-page-stack--md'
           : '';
-  const priceKey = `${d.priceHeading ?? ''}\0${c.destination}\0${d.priceNotes.map((n) => n.text).join('|')}\0${d.priceRows.map((r) => `${r.persons}:${r.rate}:${r.rooms}:${r.vehicle}`).join('|')}`;
+  const priceKey = `${d.priceHeading ?? ''}\0${c.destination}\0${validPriceNotes.map((n) => n.text).join('|')}\0${validPriceRows.map((r) => `${r.persons}:${r.rate}:${r.rooms}:${r.vehicle}`).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(priceKey);
 
   // Dynamically allocate available A4 vertical space to the pricing table rows
@@ -864,7 +896,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
         </div>
 
         <div className={`price-page-stack ${stackDensityClass}`}>
-          {d.priceRows.length > 0 && (
+          {validPriceRows.length > 0 && (
             <div
               className="terms-card price-table-card"
               style={{ padding: `${cardPadY}px 20px` }}
@@ -879,7 +911,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                   </tr>
                 </thead>
                 <tbody>
-                  {d.priceRows.map((r) => (
+                  {validPriceRows.map((r) => (
                     <tr key={r.id} style={{ height: dynamicRowH }}>
                       <td style={{ fontSize: tdFontSize, padding: `${cellPadY}px 14px`, lineHeight: 1.25 }}>
                         <strong>{r.persons}</strong>
@@ -900,7 +932,7 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
             </div>
           )}
 
-          {d.priceNotes.length > 0 && (
+          {validPriceNotes.length > 0 && (
             <div className="price-notes-card">
               <h3
                 style={{
@@ -915,8 +947,8 @@ export function PricePage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                 Important Price Notes
               </h3>
               <ul className="terms-bullets">
-                {d.priceNotes.map((n) => (
-                  <li key={n.id}>{n.text}</li>
+                {validPriceNotes.map((n) => (
+                  <li key={n.id}>{n.text.trim()}</li>
                 ))}
               </ul>
             </div>
@@ -1038,7 +1070,10 @@ export function GalleryPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
 /* ============ TERMS & CONDITIONS ============ */
 export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
   const c = d.cover;
-  const termsKey = `${d.termsHeading ?? ''}\0${d.advancePct}\0${c.nights}\0${c.days}\0${c.tagline}\0${d.paymentCharges.map((pc) => `${pc.window}:${pc.charge}`).join('|')}\0${d.terms.map((t) => t.text).join('|')}\0${d.cancellation.map((c) => c.text).join('|')}`;
+  const validPaymentCharges = d.paymentCharges.filter((pc) => hasText(pc.window) || hasText(pc.charge));
+  const validTerms = d.terms.filter((t) => hasText(t.text));
+  const validCancellation = d.cancellation.filter((x) => hasText(x.text));
+  const termsKey = `${d.termsHeading ?? ''}\0${d.advancePct}\0${c.nights}\0${c.days}\0${c.tagline}\0${validPaymentCharges.map((pc) => `${pc.window}:${pc.charge}`).join('|')}\0${validTerms.map((t) => t.text).join('|')}\0${validCancellation.map((x) => x.text).join('|')}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(termsKey);
   return (
     <section
@@ -1094,7 +1129,7 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
               Booking Confirmation: An advance payment of <strong>{d.advancePct}%</strong> is required to confirm your seat.
             </div>
 
-            {d.paymentCharges.length > 0 && (
+            {validPaymentCharges.length > 0 && (
               <table className="charges-table" style={{ margin: '6px 0 10px' }}>
                 <thead>
                   <tr>
@@ -1103,7 +1138,7 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                   </tr>
                 </thead>
                 <tbody>
-                  {d.paymentCharges.map((pc) => (
+                  {validPaymentCharges.map((pc) => (
                     <tr key={pc.id}>
                       <td>{pc.window}</td>
                       <td>
@@ -1115,14 +1150,16 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
               </table>
             )}
 
-            <ul className="terms-bullets" style={{ marginTop: 10 }}>
-              {d.terms.map((t) => (
-                <li key={t.id}>{t.text}</li>
-              ))}
-            </ul>
+            {validTerms.length > 0 && (
+              <ul className="terms-bullets" style={{ marginTop: 10 }}>
+                {validTerms.map((t) => (
+                  <li key={t.id}>{t.text.trim()}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
-          {d.cancellation.length > 0 && (
+          {validCancellation.length > 0 && (
             <div
               style={{
                 borderTop: '1px dashed rgba(203, 213, 225, 0.9)',
@@ -1142,10 +1179,10 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                 Cancellation Policies
               </h3>
               <div className="cancel-grid">
-                {d.cancellation.map((x, idx) => (
+                {validCancellation.map((x, idx) => (
                   <div key={x.id} className="cancel-item">
                     <span className="cancel-num">{idx + 1}</span>
-                    <span>{x.text}</span>
+                    <span>{x.text.trim()}</span>
                   </div>
                 ))}
               </div>
@@ -1170,7 +1207,7 @@ export function TermsPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
               <div className="chip-val">
                 {c.nights}N / {c.days}D
               </div>
-              <div className="chip-sub">{c.tagline || 'Complete Tour Package'}</div>
+              {hasText(c.tagline) && <div className="chip-sub">{c.tagline.trim()}</div>}
             </div>
           </div>
         </div>
@@ -1186,6 +1223,15 @@ export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
   const p = d.payment;
   const payKey = `${d.paymentHeading ?? ''}\0${JSON.stringify(p)}`;
   const { pageInnerRef, fitLevel, isOverflowing } = useBrochurePageAutoFit(payKey);
+  const bankFields = [
+    { label: 'Bank Name', value: p.bankName },
+    { label: 'Account Name', value: p.accountName },
+    { label: 'A/C No.', value: p.accountNo },
+    { label: 'IFSC Code', value: p.ifsc },
+    { label: 'Branch', value: p.branch },
+    { label: 'Phone No.', value: p.phone },
+    { label: 'UPI / GPay', value: p.upi, fullWidth: true },
+  ].filter((f) => hasText(f.value));
   return (
     <section
       className="brochure-page page page-10"
@@ -1224,36 +1270,22 @@ export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
               {d.paymentHeading?.trim() || 'Payment Details'}
             </h2>
 
-            <div className="bank-rows">
-              <div className="bank-field">
-                <label>Bank Name</label>
-                <span>{p.bankName}</span>
+            {bankFields.length > 0 && (
+              <div className="bank-rows">
+                {bankFields.map((field) => (
+                  <div
+                    key={field.label}
+                    className="bank-field"
+                    style={field.fullWidth ? { gridColumn: '1 / -1' } : undefined}
+                  >
+                    <label>{field.label}</label>
+                    <span style={field.fullWidth ? { color: '#1B1464' } : undefined}>
+                      {field.value.trim()}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <div className="bank-field">
-                <label>Account Name</label>
-                <span>{p.accountName}</span>
-              </div>
-              <div className="bank-field">
-                <label>A/C No.</label>
-                <span>{p.accountNo}</span>
-              </div>
-              <div className="bank-field">
-                <label>IFSC Code</label>
-                <span>{p.ifsc}</span>
-              </div>
-              <div className="bank-field">
-                <label>Branch</label>
-                <span>{p.branch}</span>
-              </div>
-              <div className="bank-field">
-                <label>Phone No.</label>
-                <span>{p.phone}</span>
-              </div>
-              <div className="bank-field" style={{ gridColumn: '1 / -1' }}>
-                <label>UPI / GPay</label>
-                <span style={{ color: '#1B1464' }}>{p.upi}</span>
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="qr-panel">
@@ -1265,29 +1297,41 @@ export function PaymentPage({ d, pageNum }: { d: BrochureData; pageNum?: number 
             <div style={{ fontSize: 12, fontWeight: 700, color: '#0F172A' }}>
               Scan to Pay via UPI
             </div>
-            <div style={{ fontSize: 11, color: '#475569' }}>{p.upi}</div>
+            {hasText(p.upi) && (
+              <div style={{ fontSize: 11, color: '#475569' }}>{p.upi.trim()}</div>
+            )}
           </div>
         </div>
 
         <div className="review-cta-row">
-          <div className="review-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#1B1464' }}>
-                Google Reviews
-              </span>
-              <span style={{ fontSize: 15, fontWeight: 900, color: '#D97706' }}>
-                ★★★★★ {p.rating}/5
-              </span>
+          {(hasText(p.testimonial) || hasText(p.rating)) && (
+            <div className="review-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#1B1464' }}>
+                  Google Reviews
+                </span>
+                {hasText(p.rating) && (
+                  <span style={{ fontSize: 15, fontWeight: 900, color: '#D97706' }}>
+                    ★★★★★ {p.rating.trim()}/5
+                  </span>
+                )}
+              </div>
+              {hasText(p.testimonial) && (
+                <p style={{ fontSize: 13, color: '#334155', lineHeight: 1.5, margin: 0, fontStyle: 'italic' }}>
+                  &ldquo;{p.testimonial.trim()}&rdquo;
+                </p>
+              )}
             </div>
-            <p style={{ fontSize: 13, color: '#334155', lineHeight: 1.5, margin: 0, fontStyle: 'italic' }}>
-              &ldquo;{p.testimonial}&rdquo;
-            </p>
-          </div>
+          )}
 
           <div className="cta-box">
             <div className="book-now-btn">Book Now</div>
-            <div style={{ fontSize: 12, opacity: 0.92 }}>Call or WhatsApp us</div>
-            <div style={{ fontSize: 15, fontWeight: 800, marginTop: 2 }}>{p.phone}</div>
+            {hasText(p.phone) && (
+              <>
+                <div style={{ fontSize: 12, opacity: 0.92 }}>Call or WhatsApp us</div>
+                <div style={{ fontSize: 15, fontWeight: 800, marginTop: 2 }}>{p.phone.trim()}</div>
+              </>
+            )}
           </div>
         </div>
 
@@ -1307,27 +1351,27 @@ function TrainTicketCard({
   journeyLabel: string;
   isReturn?: boolean;
 }) {
-  const trainDisplay = [leg.trainNumber, leg.trainName].filter(Boolean).join(' – ');
-  const stationRoute = [leg.fromStation, leg.toStation].filter(Boolean).join(' → ');
+  const trainDisplay = [leg.trainNumber, leg.trainName].filter(hasText).map((s) => s.trim()).join(' – ');
+  const stationRoute = [leg.fromStation, leg.toStation].filter(hasText).map((s) => s.trim()).join(' → ');
   const coachSeat = [
-    leg.coachNumber ? `Coach ${leg.coachNumber}` : '',
-    leg.seatNumber ? `Seat/Berth ${leg.seatNumber}` : '',
+    hasText(leg.coachNumber) ? `Coach ${leg.coachNumber.trim()}` : '',
+    hasText(leg.seatNumber) ? `Seat/Berth ${leg.seatNumber.trim()}` : '',
   ].filter(Boolean).join(' · ');
   const metaItems = [
-    leg.passengerName ? { label: 'Passenger Name', value: leg.passengerName } : null,
-    leg.pnrNumber ? { label: 'PNR Number', value: leg.pnrNumber } : null,
-    trainDisplay ? { label: 'Train', value: trainDisplay } : null,
-    stationRoute ? { label: 'Route', value: stationRoute } : null,
-    leg.journeyDate ? { label: 'Journey Date', value: leg.journeyDate } : null,
-    leg.departureStation ? { label: 'Departure Station', value: leg.departureStation } : null,
-    leg.departureTime ? { label: 'Departure Time', value: leg.departureTime } : null,
-    leg.arrivalTime ? { label: 'Arrival Time', value: leg.arrivalTime } : null,
-    leg.boardingStation ? { label: 'Boarding Station', value: leg.boardingStation } : null,
-    leg.boardingTime ? { label: 'Boarding Time', value: leg.boardingTime } : null,
-    leg.trainClass ? { label: 'Travel Class', value: leg.trainClass } : null,
-    coachSeat ? { label: 'Coach & Seat', value: coachSeat } : null,
-    leg.ticketStatus ? { label: 'Ticket Status', value: leg.ticketStatus } : null,
-    leg.ticketInfo ? { label: 'Ticket Info', value: leg.ticketInfo } : null,
+    hasText(leg.passengerName) ? { label: 'Passenger Name', value: leg.passengerName.trim() } : null,
+    hasText(leg.pnrNumber) ? { label: 'PNR Number', value: leg.pnrNumber.trim() } : null,
+    hasText(trainDisplay) ? { label: 'Train', value: trainDisplay } : null,
+    hasText(stationRoute) ? { label: 'Route', value: stationRoute } : null,
+    hasText(leg.journeyDate) ? { label: 'Journey Date', value: leg.journeyDate.trim() } : null,
+    hasText(leg.departureStation) ? { label: 'Departure Station', value: leg.departureStation.trim() } : null,
+    hasText(leg.departureTime) ? { label: 'Departure Time', value: leg.departureTime.trim() } : null,
+    hasText(leg.arrivalTime) ? { label: 'Arrival Time', value: leg.arrivalTime.trim() } : null,
+    hasText(leg.boardingStation) ? { label: 'Boarding Station', value: leg.boardingStation.trim() } : null,
+    hasText(leg.boardingTime) ? { label: 'Boarding Time', value: leg.boardingTime.trim() } : null,
+    hasText(leg.trainClass) ? { label: 'Travel Class', value: leg.trainClass.trim() } : null,
+    hasText(coachSeat) ? { label: 'Coach & Seat', value: coachSeat } : null,
+    hasText(leg.ticketStatus) ? { label: 'Ticket Status', value: leg.ticketStatus.trim() } : null,
+    hasText(leg.ticketInfo) ? { label: 'Ticket Info', value: leg.ticketInfo.trim() } : null,
   ].filter((x): x is { label: string; value: string } => x !== null);
 
   return (
@@ -1352,12 +1396,12 @@ function TrainTicketCard({
           <span>{journeyLabel}</span>
         </div>
 
-        {leg.routeTitle && (
+        {hasText(leg.routeTitle) && (
           <div className="ticket-route" style={getCoverWordWrapStyle(leg.routeTitle, 16)}>
-            {leg.routeTitle}
+            {leg.routeTitle.trim()}
           </div>
         )}
-        {leg.description && (
+        {hasText(leg.description) && (
           <div
             className="ticket-description"
             style={{
@@ -1367,7 +1411,7 @@ function TrainTicketCard({
               ...getCoverWordWrapStyle(leg.description, 16),
             }}
           >
-            {leg.description}
+            {leg.description.trim()}
           </div>
         )}
 
@@ -1381,7 +1425,7 @@ function TrainTicketCard({
             ))}
           </div>
         )}
-        {leg.additionalInfo && (
+        {hasText(leg.additionalInfo) && (
           <div
             className="ticket-additional-info"
             style={{
@@ -1393,7 +1437,7 @@ function TrainTicketCard({
               ...getCoverWordWrapStyle(leg.additionalInfo, 16),
             }}
           >
-            {leg.additionalInfo}
+            {leg.additionalInfo.trim()}
           </div>
         )}
       </div>
@@ -1414,7 +1458,7 @@ function TrainTicketCard({
           >
             Boarding Pass
           </div>
-          {leg.boardingRoute && (
+          {hasText(leg.boardingRoute) && (
             <div
               style={{
                 fontFamily: 'var(--font-display)',
@@ -1424,18 +1468,18 @@ function TrainTicketCard({
                 lineHeight: 1.15,
               }}
             >
-              {leg.boardingRoute}
+              {leg.boardingRoute.trim()}
             </div>
           )}
         </div>
 
         <div style={{ marginTop: 14 }}>
-          {(leg.trainNumber || leg.trainClass) && (
+          {(hasText(leg.trainNumber) || hasText(leg.trainClass)) && (
             <div style={{ fontSize: 11.5, fontWeight: 600, opacity: 0.9 }}>
-              {leg.trainNumber ? `Train ${leg.trainNumber}` : leg.trainClass}
+              {hasText(leg.trainNumber) ? `Train ${leg.trainNumber.trim()}` : leg.trainClass?.trim()}
             </div>
           )}
-          {leg.includedLabel && (
+          {hasText(leg.includedLabel) && (
             <div
               style={{
                 fontSize: 13,
@@ -1446,7 +1490,7 @@ function TrainTicketCard({
                 marginTop: 2,
               }}
             >
-              {leg.includedLabel}
+              {leg.includedLabel.trim()}
             </div>
           )}
         </div>

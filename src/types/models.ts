@@ -40,6 +40,14 @@ export type Customer = Meta & {
   address: string;
   notes: string;
   idDocs: CustomerIdDoc[];
+  sourceInvoiceNo?: string | null;
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  destination?: string | null;
+  sourceSheet?: string | null;
+  sourceRowNo?: number | null;
+  sourceSno?: number | null;
+  needsReview?: boolean;
 };
 
 export type PackageStatus = "draft" | "active" | "archived";

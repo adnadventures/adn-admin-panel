@@ -35,6 +35,9 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   return (
     <>
       <PageHeader
+        backHref="/customers"
+        backLabel="Back to Customers"
+        useHistory
         title={customer.name}
         description={`Customer since ${formatDate(customer.createdAt)}`}
         actions={

@@ -30,6 +30,7 @@ import { convertMinorAmount } from "@/lib/finance/fx";
 import { calcTotals } from "@/lib/finance/tax";
 import { formatDate, formatDuration } from "@/lib/format";
 import { invoiceInputSchema, type InvoiceInput } from "@/lib/validators/invoice";
+import { useFormDraftRecovery } from "@/lib/use-form-draft";
 import type { Invoice, InvoiceAttachment, InvoiceBookingOption } from "@/types/models";
 import type { AppSettings } from "@/lib/validators/settings";
 import { InvoiceDocument } from "./invoice-document";
@@ -259,6 +260,20 @@ export function InvoiceForm({
   const payments = useFieldArray({ control, name: "payments" });
   const attachments = useFieldArray({ control, name: "attachments", keyName: "fieldKey" });
   const values = useWatch({ control }) as InvoiceInput;
+  const { clearDraft } = useFormDraftRecovery({
+    module: "invoices",
+    recordId: invoice?.id ?? null,
+    enabled: !isStrangerMode,
+    values,
+    isDirty,
+    serverUpdatedAt: invoice?.updatedAt ?? null,
+    reset,
+    onRestored: (restored) => {
+      const counts = durationCounts(restored.package?.duration ?? "");
+      setDurationNights(counts.nights);
+      setDurationDays(counts.days);
+    },
+  });
 
   useEffect(() => {
     if (invoice || isStrangerMode) return;
@@ -531,6 +546,7 @@ export function InvoiceForm({
           toast.error(result.error);
           return;
         }
+        await clearDraft();
         toast.success(invoice ? "Invoice updated" : "Invoice created");
         router.push(`/invoices/${result.id}`);
         router.refresh();

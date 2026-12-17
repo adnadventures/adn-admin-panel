@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, MoreHorizontal, Pencil, Plus, Search, Trash2, User } from "lucide-react";
@@ -22,6 +22,8 @@ import { downloadPdfReport } from "@/lib/reports/pdf";
 import { reportBulkDelete, runBulkDelete } from "@/lib/bulk-delete";
 import { CustomerFormDialog } from "./customer-form";
 
+const CUSTOMERS_LIST_STATE_KEY = "adn:customers:list-state";
+
 export function CustomersView({
   initial,
   canEdit,
@@ -36,7 +38,10 @@ export function CustomersView({
   const [items, setItems] = useState(initial.items);
   const [next, setNext] = useState(initial.nextCursor);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [loading, startLoad] = useTransition();
+  const [loading, setLoading] = useState(false);
+  const requestIdRef = useRef(0);
+  const lastSearchedQueryRef = useRef("");
+  const skipNextSearchRef = useRef(false);
   const [downloadingReport, setDownloadingReport] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -85,19 +90,91 @@ export function CustomersView({
     }
   }
 
-  const load = useCallback((query: string, cursor?: string | null, append = false) => {
-    startLoad(async () => {
+  const load = useCallback(async (query: string, cursor?: string | null, append = false) => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    try {
       const page = await fetchCustomers(query, cursor);
-      setItems((prev) => (append ? [...prev, ...page.items] : page.items));
+      if (requestId !== requestIdRef.current) return;
+      setItems((prev) => {
+        if (!append) return page.items;
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+      });
       setNext(page.nextCursor);
-    });
+    } catch (error) {
+      if (requestId !== requestIdRef.current) return;
+      console.error("Failed to load customers:", error);
+      toast.error("Could not load customers. Please try again.");
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
   }, []);
 
-  // Debounced search; skip the first run because the server already sent page 1
-  const first = useRef(true);
+  const saveListState = useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        CUSTOMERS_LIST_STATE_KEY,
+        JSON.stringify({
+          q,
+          items,
+          next,
+          scrollY: window.scrollY,
+          shouldRestore: true,
+        }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [q, items, next]);
+
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    const t = setTimeout(() => load(q), 300);
+    if (typeof window === "undefined") return;
+    const raw = window.sessionStorage.getItem(CUSTOMERS_LIST_STATE_KEY);
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw) as {
+        q?: string;
+        items?: CustomersPage["items"];
+        next?: string | null;
+        scrollY?: number;
+        shouldRestore?: boolean;
+      };
+      if (!saved?.shouldRestore || !Array.isArray(saved.items)) return;
+      const savedItems = saved.items;
+      window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
+      const nextQuery = typeof saved.q === "string" ? saved.q : "";
+      const nextCursor = saved.next ?? null;
+      const targetScrollY = typeof saved.scrollY === "number" ? saved.scrollY : 0;
+      const frame = window.requestAnimationFrame(() => {
+        if (nextQuery !== "") {
+          skipNextSearchRef.current = true;
+        }
+        setQ(nextQuery);
+        setItems(savedItems);
+        setNext(nextCursor);
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: targetScrollY, behavior: "instant" as ScrollBehavior });
+        });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    } catch {
+      window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
+    }
+  }, []);
+
+  // Debounced search; skip initial mount and restored query updates
+  useEffect(() => {
+    if (q === lastSearchedQueryRef.current) return;
+    lastSearchedQueryRef.current = q;
+    if (skipNextSearchRef.current) {
+      skipNextSearchRef.current = false;
+      return;
+    }
+    const t = setTimeout(() => void load(q), 300);
     return () => clearTimeout(t);
   }, [q, load]);
 
@@ -184,9 +261,10 @@ export function CustomersView({
                 )}
                 <Link
                   href={`/customers/${customer.id}`}
+                  onClick={saveListState}
                   className="min-w-0 break-words font-medium hover:underline"
                 >
-                  {customer.name}
+                  {customer.name || "Unnamed Passenger"}
                 </Link>
               </div>
               <DropdownMenu>
@@ -197,7 +275,7 @@ export function CustomersView({
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => router.push(`/customers/${customer.id}`)}>
+                  <DropdownMenuItem onClick={() => { saveListState(); router.push(`/customers/${customer.id}`); }}>
                     <User className="mr-2 size-4" /> View
                   </DropdownMenuItem>
                   {canEdit && (
@@ -297,8 +375,12 @@ export function CustomersView({
                     </TableCell>
                   )}
                   <TableCell>
-                    <Link href={`/customers/${c.id}`} className="flex items-center gap-2 font-medium hover:underline">
-                      <User className="text-muted-foreground size-4" /> {c.name}
+                    <Link
+                      href={`/customers/${c.id}`}
+                      onClick={saveListState}
+                      className="flex items-center gap-2 font-medium hover:underline"
+                    >
+                      <User className="text-muted-foreground size-4" /> {c.name || "Unnamed Passenger"}
                     </Link>
                   </TableCell>
                   <TableCell>{c.phone || "—"}</TableCell>
@@ -327,7 +409,7 @@ export function CustomersView({
                         <MoreHorizontal className="size-4" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => router.push(`/customers/${c.id}`)}>
+                        <DropdownMenuItem onClick={() => { saveListState(); router.push(`/customers/${c.id}`); }}>
                           <User className="mr-2 size-4" /> View
                         </DropdownMenuItem>
                         {canEdit && (
@@ -356,7 +438,7 @@ export function CustomersView({
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span className="text-muted-foreground">{items.length} shown</span>
         {next && (
-          <Button variant="outline" disabled={loading} onClick={() => load(q, next, true)}>
+          <Button type="button" variant="outline" disabled={loading} onClick={() => void load(q, next, true)}>
             {loading ? "Loading…" : "Load more"}
           </Button>
         )}

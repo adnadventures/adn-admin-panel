@@ -6,10 +6,12 @@ import { useMemo, useState } from 'react';
 import { Pencil, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { deleteBrochurePackage } from '@/actions/brochure-packages';
+import { useSessionUser } from '@/components/layout/session-user-context';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { buildDraftKey, deleteDraft } from '@/lib/draft-storage';
 import type { BrochurePackageSummary } from '@/lib/data/brochure-packages';
 
 function formatUpdatedAt(iso: string): string {
@@ -32,6 +34,7 @@ export function PackageBuilderList({
   initialError?: string | null;
 }) {
   const router = useRouter();
+  const { uid } = useSessionUser();
   const [query, setQuery] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<BrochurePackageSummary | null>(null);
 
@@ -175,6 +178,7 @@ export function PackageBuilderList({
             toast.error(res.error);
             return;
           }
+          await deleteDraft(buildDraftKey(uid, 'package-builder', deleteTarget.id));
           toast.success('Package deleted');
           setDeleteTarget(null);
           router.refresh();

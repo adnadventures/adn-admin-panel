@@ -1,10 +1,11 @@
 "use client";
 import { useState, useTransition } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { createCustomer, updateCustomer } from "@/actions/customers";
+import { useFormDraftRecovery } from "@/lib/use-form-draft";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -50,8 +51,8 @@ function CustomerForm({
   const [kept, setKept] = useState(customer?.idDocs ?? []);
 
   const {
-    register, control, handleSubmit,
-    formState: { errors },
+    register, control, handleSubmit, reset,
+    formState: { errors, isDirty },
   } = useForm<CustomerFormValues>({
     resolver: zodResolver(customerFormSchema),
     defaultValues: {
@@ -66,6 +67,24 @@ function CustomerForm({
   });
   const { fields, append, remove } = useFieldArray({ control, name: "newIdDocs" });
   const idCount = kept.length + fields.length;
+  const watchedAll = useWatch({ control }) as CustomerFormValues;
+  const safeCustomerDraft = {
+    name: watchedAll.name ?? "",
+    phone: watchedAll.phone ?? "",
+    email: watchedAll.email ?? "",
+    country: watchedAll.country ?? "India",
+    address: watchedAll.address ?? "",
+    notes: watchedAll.notes ?? "",
+    newIdDocs: [],
+  };
+  const { clearDraft } = useFormDraftRecovery({
+    module: "customers",
+    recordId: customer?.id ?? null,
+    values: safeCustomerDraft,
+    isDirty,
+    serverUpdatedAt: customer?.updatedAt ?? null,
+    reset,
+  });
 
   function submit(values: CustomerFormValues, force = false) {
     startTransition(async () => {
@@ -75,6 +94,7 @@ function CustomerForm({
         : await createCustomer(payload, force);
 
       if (res.ok) {
+        await clearDraft();
         toast.success(customer ? "Customer updated" : "Customer created");
         onSaved();
         onDone();
