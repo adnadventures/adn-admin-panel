@@ -8,11 +8,51 @@ import { todayIST } from "@/lib/format";
 
 const read = (doc: FirebaseFirestore.DocumentSnapshot) => serializeDoc<Invoice>(doc);
 
+function compareInvoicesDesc(a: Invoice, b: Invoice): number {
+  const aMatch = /^([A-Za-z]+)-?(\d{4})-(\d+)$/.exec(a.invoiceNo.trim());
+  const bMatch = /^([A-Za-z]+)-?(\d{4})-(\d+)$/.exec(b.invoiceNo.trim());
+
+  if (aMatch && bMatch) {
+    const seqDiff = Number(bMatch[3]) - Number(aMatch[3]);
+    if (seqDiff !== 0) return seqDiff;
+    const yearDiff = Number(bMatch[2]) - Number(aMatch[2]);
+    if (yearDiff !== 0) return yearDiff;
+    const prefixCmp = aMatch[1].toUpperCase().localeCompare(bMatch[1].toUpperCase());
+    if (prefixCmp !== 0) return prefixCmp;
+  } else if (aMatch && !bMatch) {
+    return -1;
+  } else if (!aMatch && bMatch) {
+    return 1;
+  } else {
+    const aTokens = a.invoiceNo.trim().toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
+    const bTokens = b.invoiceNo.trim().toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
+    const len = Math.min(aTokens.length, bTokens.length);
+    for (let i = 0; i < len; i++) {
+      const at = aTokens[i];
+      const bt = bTokens[i];
+      if (/^\d+$/.test(at) && /^\d+$/.test(bt)) {
+        const diff = Number(bt) - Number(at);
+        if (diff !== 0) return diff;
+      } else {
+        const cmp = bt.localeCompare(at);
+        if (cmp !== 0) return cmp;
+      }
+    }
+    if (aTokens.length !== bTokens.length) return bTokens.length - aTokens.length;
+  }
+
+  const issueCmp = b.issueDate.localeCompare(a.issueDate);
+  if (issueCmp !== 0) return issueCmp;
+  const createdCmp = (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+  if (createdCmp !== 0) return createdCmp;
+  return b.id.localeCompare(a.id);
+}
+
 export async function listInvoices(): Promise<Invoice[]> {
   const snapshot = await adminDb.collection(COL.invoices)
     .where("isDeleted", "==", false)
     .get();
-  return snapshot.docs.map(read).sort((a, b) => b.issueDate.localeCompare(a.issueDate));
+  return snapshot.docs.map(read).sort(compareInvoicesDesc);
 }
 
 /**

@@ -674,6 +674,17 @@ export function PackageBuilderView({
       HTMLImageElement,
       { src: string | null; crossOrigin: string | null }
     >();
+    // html2canvas FontMetrics appends a 1x1 <img> without setting display:inline;
+    // Tailwind's preflight (img { display: block }) forces it onto the next line,
+    // inflating the measured baseline and shifting all PDF text downward by 1-5px.
+    const fontMetricsFixStyle = document.createElement('style');
+    fontMetricsFixStyle.setAttribute('data-html2canvas-fontmetrics-fix', 'true');
+    fontMetricsFixStyle.textContent = `
+      body > div > img[width="1"][height="1"] {
+        display: inline !important;
+      }
+    `;
+    document.head.appendChild(fontMetricsFixStyle);
     try {
       const exportRootEl = exportRef.current;
       const aboutPhotos = Array.from(
@@ -825,6 +836,7 @@ export function PackageBuilderView({
     } catch (e: unknown) {
       window.alert('PDF generation failed: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
+      fontMetricsFixStyle.remove();
       for (const [photo, source] of exportPhotoSources) {
         if (source.src === null) photo.removeAttribute('src');
         else photo.setAttribute('src', source.src);

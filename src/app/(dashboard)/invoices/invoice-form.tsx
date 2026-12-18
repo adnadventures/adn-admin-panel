@@ -262,7 +262,7 @@ export function InvoiceForm({
   const values = useWatch({ control }) as InvoiceInput;
   const { clearDraft } = useFormDraftRecovery({
     module: "invoices",
-    recordId: invoice?.id ?? null,
+    recordId: invoice?.id ?? (suggestedInvoiceNo ? `new:${suggestedInvoiceNo}` : null),
     enabled: !isStrangerMode,
     values,
     isDirty,
@@ -546,6 +546,7 @@ export function InvoiceForm({
           toast.error(result.error);
           return;
         }
+        reset(data, { keepDirty: false });
         await clearDraft();
         toast.success(invoice ? "Invoice updated" : "Invoice created");
         router.push(`/invoices/${result.id}`);

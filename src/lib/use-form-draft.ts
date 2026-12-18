@@ -36,6 +36,8 @@ export function useFormDraftRecovery<T extends FieldValues>({
   const latestValuesRef = React.useRef(values);
   const isDirtyRef = React.useRef(isDirty);
   const onRestoredRef = React.useRef(onRestored);
+  const debounceTimerRef = React.useRef<number | null>(null);
+  const clearedRef = React.useRef(false);
 
   React.useEffect(() => {
     latestValuesRef.current = values;
@@ -80,9 +82,11 @@ export function useFormDraftRecovery<T extends FieldValues>({
   // Debounced IndexedDB persistence on field changes
   React.useEffect(() => {
     if (!enabled || !hydrated || !isDirty) return;
+    clearedRef.current = false;
 
     const serverMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : null;
     const timer = window.setTimeout(() => {
+      if (clearedRef.current || !isDirtyRef.current) return;
       void saveDraft({
         key: draftKey,
         userId: uid,
@@ -94,15 +98,21 @@ export function useFormDraftRecovery<T extends FieldValues>({
         data: latestValuesRef.current,
       });
     }, 250);
+    debounceTimerRef.current = timer;
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (debounceTimerRef.current === timer) {
+        debounceTimerRef.current = null;
+      }
+    };
   }, [draftKey, enabled, hydrated, isDirty, module, recordId, serverUpdatedAt, uid, values]);
 
   // Emergency flush on tab hide / page unload / power-loss prep
   React.useEffect(() => {
     if (!enabled || !hydrated) return;
     const flushNow = () => {
-      if (!isDirtyRef.current) return;
+      if (clearedRef.current || !isDirtyRef.current) return;
       const serverMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : null;
       void saveDraft({
         key: draftKey,
@@ -128,6 +138,11 @@ export function useFormDraftRecovery<T extends FieldValues>({
   }, [draftKey, enabled, hydrated, module, recordId, serverUpdatedAt, uid]);
 
   const clearDraft = React.useCallback(async () => {
+    clearedRef.current = true;
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     await deleteDraft(draftKey);
   }, [draftKey]);
 
