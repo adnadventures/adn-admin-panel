@@ -188,6 +188,143 @@ export async function deleteCustomer(id: string): Promise<Result> {
   }
 }
 
+export async function deleteCustomersBulk(ids: string[]): Promise<{
+  deletedIds: string[];
+  failedIds: string[];
+  errors: string[];
+}> {
+  const uniqueIds = Array.from(new Set(ids));
+  const deletedIds: string[] = [];
+  const failedIds: string[] = [];
+  const errors: string[] = [];
+
+  if (uniqueIds.length === 0) {
+    return { deletedIds, failedIds, errors };
+  }
+
+  try {
+    const user = await requireModuleEditor("customers", [...MANAGEMENT]);
+    const validIds: string[] = [];
+    for (const id of uniqueIds) {
+      if (isValidDocId(id)) validIds.push(id);
+      else {
+        failedIds.push(id);
+        errors.push("Invalid customer ID");
+      }
+    }
+
+    if (validIds.length === 0) {
+      return { deletedIds, failedIds, errors: Array.from(new Set(errors)) };
+    }
+
+    // 1. Fetch customer documents in chunks of 100
+    const customersCol = adminDb.collection(COL.customers);
+    const existing = new Map<string, { ref: FirebaseFirestore.DocumentReference; name: string }>();
+    for (let i = 0; i < validIds.length; i += 100) {
+      const chunk = validIds.slice(i, i + 100);
+      const snaps = await adminDb.getAll(...chunk.map((id) => customersCol.doc(id)));
+      for (const snap of snaps) {
+        if (!snap.exists || snap.data()?.isDeleted) {
+          failedIds.push(snap.id);
+          errors.push("Customer not found");
+        } else {
+          existing.set(snap.id, {
+            ref: snap.ref,
+            name: String(snap.data()?.name ?? ""),
+          });
+        }
+      }
+    }
+
+    const candidateIds = Array.from(existing.keys());
+    if (candidateIds.length === 0) {
+      return { deletedIds, failedIds, errors: Array.from(new Set(errors)) };
+    }
+
+    // 2. Check active booking memberships in batches of 30 (Firestore `in` limit)
+    const activeBookingRefsByCustomer = new Map<string, Set<string>>();
+    const allBookingRefs = new Map<string, FirebaseFirestore.DocumentReference>();
+    for (let i = 0; i < candidateIds.length; i += 30) {
+      const chunk = candidateIds.slice(i, i + 30);
+      const memberships = await adminDb
+        .collectionGroup("members")
+        .where("customerId", "in", chunk)
+        .get();
+      for (const m of memberships.docs) {
+        if (m.data().status !== "active") continue;
+        const cid = m.data().customerId;
+        const bookingRef = m.ref.parent.parent;
+        if (typeof cid !== "string" || !bookingRef) continue;
+        allBookingRefs.set(bookingRef.path, bookingRef);
+        const set = activeBookingRefsByCustomer.get(cid) ?? new Set<string>();
+        set.add(bookingRef.path);
+        activeBookingRefsByCustomer.set(cid, set);
+      }
+    }
+
+    const liveBookingPaths = new Set<string>();
+    const bookingRefList = Array.from(allBookingRefs.values());
+    for (let i = 0; i < bookingRefList.length; i += 100) {
+      const chunk = bookingRefList.slice(i, i + 100);
+      const bookingSnaps = await adminDb.getAll(...chunk);
+      for (const b of bookingSnaps) {
+        if (b.exists && !b.data()?.isDeleted && ["open", "closed"].includes(b.data()?.status)) {
+          liveBookingPaths.add(b.ref.path);
+        }
+      }
+    }
+
+    const deletableIds: string[] = [];
+    for (const id of candidateIds) {
+      const bookingPaths = activeBookingRefsByCustomer.get(id);
+      const hasLiveBooking = bookingPaths
+        ? Array.from(bookingPaths).some((path) => liveBookingPaths.has(path))
+        : false;
+      if (hasLiveBooking) {
+        failedIds.push(id);
+        errors.push("This customer is in an upcoming booking. Cancel their membership first.");
+      } else {
+        deletableIds.push(id);
+      }
+    }
+
+    // 3. Delete in safe Firestore WriteBatch chunks (200 customers = 400 writes < 500 limit)
+    for (let i = 0; i < deletableIds.length; i += 200) {
+      const chunk = deletableIds.slice(i, i + 200);
+      const batch = adminDb.batch();
+      for (const id of chunk) {
+        const entry = existing.get(id)!;
+        batch.delete(entry.ref);
+        batch.set(
+          adminDb.collection(COL.auditLogs).doc(),
+          auditEntry(user, "customer.delete", "customer", id, { name: entry.name }),
+        );
+      }
+      try {
+        await batch.commit();
+        deletedIds.push(...chunk);
+      } catch (batchError) {
+        console.error("[deleteCustomersBulk] batch commit failed:", batchError);
+        failedIds.push(...chunk);
+        errors.push("Some selected customers could not be deleted. Please try again.");
+      }
+    }
+
+    if (deletedIds.length > 0) {
+      revalidatePath("/customers");
+      revalidatePath("/");
+    }
+
+    return { deletedIds, failedIds, errors: Array.from(new Set(errors)) };
+  } catch (error) {
+    console.error("[deleteCustomersBulk]", error);
+    const remainingFailed = uniqueIds.filter((id) => !deletedIds.includes(id) && !failedIds.includes(id));
+    failedIds.push(...remainingFailed);
+    errors.push("Could not complete bulk deletion. Please try again.");
+    return { deletedIds, failedIds, errors: Array.from(new Set(errors)) };
+  }
+}
+
 /* ---------- reveal a full ID number (Admin / Manager, always logged) ---------- */
 export async function revealCustomerId(customerId: string, docId: string) {
   const user = await requireModule("customers", [...MANAGEMENT]);

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, MoreHorizontal, Pencil, Plus, Search, Trash2, User } from "lucide-react";
 import { toast } from "sonner";
-import { deleteCustomer, fetchCustomers } from "@/actions/customers";
+import { deleteCustomer, deleteCustomersBulk, fetchCustomers } from "@/actions/customers";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { SelectionCheckbox } from "@/components/shared/selection-checkbox";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import type { CustomersPage } from "@/lib/data/customers";
 import type { Customer } from "@/types/models";
 import { formatDate } from "@/lib/format";
 import { downloadPdfReport } from "@/lib/reports/pdf";
-import { reportBulkDelete, runBulkDelete } from "@/lib/bulk-delete";
+import { reportBulkDelete } from "@/lib/bulk-delete";
 import { CustomerFormDialog } from "./customer-form";
 
 const CUSTOMERS_LIST_STATE_KEY = "adn:customers:list-state";
@@ -48,6 +48,7 @@ export function CustomersView({
   const [editing, setEditing] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState<Customer | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const bulkDeleteLockRef = useRef(false);
   const canDelete = canManage;
 
   async function downloadCustomerReport() {
@@ -471,10 +472,46 @@ export function CustomersView({
           description="Customers in active bookings will be skipped. All other selected customers will be removed from the list."
           confirmLabel="Delete selected"
           onConfirm={async () => {
-            const result = await runBulkDelete([...selectedIds], deleteCustomer);
-            reportBulkDelete(result, "customer");
-            setSelectedIds(new Set(result.failedIds));
-            if (result.deletedIds.length > 0) load(q);
+            if (bulkDeleteLockRef.current) return;
+            bulkDeleteLockRef.current = true;
+            try {
+              const idsToDelete = [...selectedIds];
+              const deletedIds: string[] = [];
+              const failedIds: string[] = [];
+              const errors: string[] = [];
+
+              for (let i = 0; i < idsToDelete.length; i += 50) {
+                const chunk = idsToDelete.slice(i, i + 50);
+                try {
+                  const res = await deleteCustomersBulk(chunk);
+                  deletedIds.push(...res.deletedIds);
+                  failedIds.push(...res.failedIds);
+                  errors.push(...res.errors);
+                } catch (error) {
+                  console.error("Bulk customer delete chunk failed:", error);
+                  failedIds.push(...chunk);
+                  errors.push("One or more records could not be deleted due to a request error.");
+                }
+              }
+
+              const result = {
+                deletedIds,
+                failedIds,
+                errors: Array.from(new Set(errors)),
+              };
+              reportBulkDelete(result, "customer");
+              setSelectedIds(new Set(result.failedIds));
+              if (result.deletedIds.length > 0) {
+                if (typeof window !== "undefined") {
+                  window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
+                }
+                const deletedSet = new Set(result.deletedIds);
+                setItems((prev) => prev.filter((item) => !deletedSet.has(item.id)));
+                void load(q);
+              }
+            } finally {
+              bulkDeleteLockRef.current = false;
+            }
           }}
         />
       )}
