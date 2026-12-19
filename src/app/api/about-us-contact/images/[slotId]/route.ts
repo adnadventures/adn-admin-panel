@@ -60,7 +60,7 @@ export async function GET(_request: Request, context: RouteContext) {
     new Uint8Array(body).set(image.bytes);
     return new Response(body, {
       headers: {
-        'Cache-Control': 'private, no-store',
+        'Cache-Control': 'private, max-age=31536000, immutable',
         'Content-Length': String(image.bytes.byteLength),
         'Content-Type': image.contentType,
         'X-Content-Type-Options': 'nosniff',

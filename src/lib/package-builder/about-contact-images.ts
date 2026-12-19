@@ -222,7 +222,10 @@ function readStoreSnapshot(
       throw new AboutContactImageError('The shared About Us photo cleanup list is invalid.', 500);
     }
     const slotId = value.slotId;
-    if (!isAboutPhotoObjectKey(namespace, slotId, value.objectKey)) {
+    if (
+      typeof value.objectKey !== 'string'
+      || !value.objectKey.startsWith(`about-us-contact/${namespace}/`)
+    ) {
       throw new AboutContactImageError('The shared About Us photo cleanup key is invalid.', 500);
     }
     return {
@@ -424,7 +427,11 @@ export function createAboutContactImageStore(reference: DocumentReference) {
     });
   }
 
-  async function processCleanupQueue(user: SessionUser): Promise<boolean> {
+  let cleanupInFlight: Promise<{ cleanupPending: boolean; state: SharedAboutPhotoState }> | null = null;
+
+  async function runCleanupQueue(
+    user: SessionUser,
+  ): Promise<{ cleanupPending: boolean; state: SharedAboutPhotoState }> {
     const initialState = readSnapshot(await reference.get());
     for (const item of initialState.cleanupPending) {
       try {
@@ -434,7 +441,7 @@ export function createAboutContactImageStore(reference: DocumentReference) {
           || currentState.reservations[slotId]?.objectKey === item.objectKey
         ));
         if (stillReferenced) {
-          throw new Error('Cleanup key is still referenced by an active slot.');
+          continue;
         }
 
         await deleteAboutPhotoObject(item.objectKey);
@@ -454,10 +461,26 @@ export function createAboutContactImageStore(reference: DocumentReference) {
         );
       }
     }
-    return readSnapshot(await reference.get()).cleanupPending.length > 0;
+    const finalState = readSnapshot(await reference.get());
+    return {
+      cleanupPending: finalState.cleanupPending.length > 0,
+      state: toClientState(finalState),
+    };
   }
 
-  async function cleanupAfterCommit(user: SessionUser): Promise<boolean> {
+  async function processCleanupQueue(
+    user: SessionUser,
+  ): Promise<{ cleanupPending: boolean; state: SharedAboutPhotoState }> {
+    if (cleanupInFlight) return cleanupInFlight;
+    cleanupInFlight = runCleanupQueue(user).finally(() => {
+      cleanupInFlight = null;
+    });
+    return cleanupInFlight;
+  }
+
+  async function cleanupAfterCommit(
+    user: SessionUser,
+  ): Promise<{ cleanupPending: boolean; state: SharedAboutPhotoState }> {
     try {
       return await processCleanupQueue(user);
     } catch (error) {
@@ -465,7 +488,10 @@ export function createAboutContactImageStore(reference: DocumentReference) {
         'The About Us photo change was committed, but R2 cleanup status could not be checked:',
         error instanceof Error ? error.message : 'Unknown cleanup error',
       );
-      return true;
+      return {
+        cleanupPending: true,
+        state: await getState(),
+      };
     }
   }
 
@@ -476,7 +502,7 @@ export function createAboutContactImageStore(reference: DocumentReference) {
     contentType: string,
     fileName: string,
     user: SessionUser,
-  ): Promise<{ cleanupPending: boolean }> {
+  ): Promise<{ cleanupPending: boolean; state: SharedAboutPhotoState }> {
     const slotId = assertSlotId(rawSlotId);
     validateAboutContactImage(bytes, contentType);
     const safeName = safeFileName(fileName);
@@ -630,13 +656,13 @@ export function createAboutContactImageStore(reference: DocumentReference) {
       console.warn('Confirmed About Us image metadata after an uncertain Firestore response:', objectKey);
     }
 
-    return { cleanupPending: await cleanupAfterCommit(user) };
+    return cleanupAfterCommit(user);
   }
 
   async function remove(
     rawSlotId: string,
     user: SessionUser,
-  ): Promise<{ cleanupPending: boolean }> {
+  ): Promise<{ cleanupPending: boolean; state: SharedAboutPhotoState }> {
     const slotId = assertSlotId(rawSlotId);
     try {
       await adminDb.runTransaction(async (transaction) => {
@@ -684,7 +710,7 @@ export function createAboutContactImageStore(reference: DocumentReference) {
       console.warn('Confirmed About Us image removal after an uncertain Firestore response:', reference.id, slotId);
     }
 
-    return { cleanupPending: await cleanupAfterCommit(user) };
+    return cleanupAfterCommit(user);
   }
 
   async function getPhoto(rawSlotId: string): Promise<{ bytes: Uint8Array; contentType: string }> {
@@ -715,8 +741,10 @@ export function createAboutContactImageStore(reference: DocumentReference) {
     }
   }
 
-  async function retryCleanup(user: SessionUser): Promise<{ cleanupPending: boolean }> {
-    return { cleanupPending: await processCleanupQueue(user) };
+  async function retryCleanup(
+    user: SessionUser,
+  ): Promise<{ cleanupPending: boolean; state: SharedAboutPhotoState }> {
+    return processCleanupQueue(user);
   }
 
   return {

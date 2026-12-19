@@ -236,6 +236,23 @@ export function PackageBuilderView({
   const pagesMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    let active = true;
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/about-us-contact/photos', { cache: 'no-store' });
+        if (!res.ok || !active) return;
+        const payload = (await res.json()) as { state?: unknown };
+        if (active && isSharedAboutPhotoState(payload?.state)) {
+          setSharedPhotoState(payload.state);
+          setSharedPhotosLoaded(true);
+          setSharedPhotoSyncError(null);
+        }
+      } catch {
+        // SSE stream below will retry and surface sync errors if unreachable.
+      }
+    })();
+
     const stream = new EventSource('/api/about-us-contact/photos/stream');
     const handlePhotos = (event: Event) => {
       try {
@@ -270,7 +287,10 @@ export function PackageBuilderView({
     stream.onerror = () => {
       setSharedPhotoSyncError((current) => current || 'Live photo connection interrupted; reconnecting…');
     };
-    return () => stream.close();
+    return () => {
+      active = false;
+      stream.close();
+    };
   }, []);
 
   const displayData = useMemo<BrochureData>(() => ({
@@ -1050,6 +1070,11 @@ export function PackageBuilderView({
             sharedPhotoState={sharedPhotoState}
             sharedPhotosLoaded={sharedPhotosLoaded}
             sharedPhotoSyncError={sharedPhotoSyncError}
+            onSharedPhotoStateChange={(state) => {
+              setSharedPhotoState(state);
+              setSharedPhotosLoaded(true);
+              setSharedPhotoSyncError(null);
+            }}
             activeDay={activeDay}
             setActiveDay={setActiveDay}
             addDay={addDay}
@@ -1367,6 +1392,7 @@ function Editor({
   sharedPhotoState,
   sharedPhotosLoaded,
   sharedPhotoSyncError,
+  onSharedPhotoStateChange,
   activeDay,
   setActiveDay,
   addDay,
@@ -1378,6 +1404,7 @@ function Editor({
   sharedPhotoState: SharedAboutPhotoState;
   sharedPhotosLoaded: boolean;
   sharedPhotoSyncError: string | null;
+  onSharedPhotoStateChange: (state: SharedAboutPhotoState) => void;
   activeDay: number;
   setActiveDay: (i: number) => void;
   addDay: () => void;
@@ -1957,6 +1984,7 @@ function Editor({
         sharedPhotoState={sharedPhotoState}
         sharedPhotosLoaded={sharedPhotosLoaded}
         sharedPhotoSyncError={sharedPhotoSyncError}
+        onSharedPhotoStateChange={onSharedPhotoStateChange}
       />
     );
   }
@@ -1970,12 +1998,14 @@ function AboutEditor({
   sharedPhotoState,
   sharedPhotosLoaded,
   sharedPhotoSyncError,
+  onSharedPhotoStateChange,
 }: {
   about: AboutContactData;
   set: (fn: (draft: BrochureData) => void) => void;
   sharedPhotoState: SharedAboutPhotoState;
   sharedPhotosLoaded: boolean;
   sharedPhotoSyncError: string | null;
+  onSharedPhotoStateChange: (state: SharedAboutPhotoState) => void;
 }) {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -2006,9 +2036,12 @@ function AboutEditor({
     if (!payload || typeof payload !== 'object') {
       throw new Error('The image server returned an invalid response.');
     }
-    const result = payload as { error?: unknown; cleanupPending?: unknown };
+    const result = payload as { error?: unknown; cleanupPending?: unknown; state?: unknown };
     if (!response.ok) {
       throw new Error(typeof result.error === 'string' ? result.error : 'Could not save the shared image.');
+    }
+    if (isSharedAboutPhotoState(result.state)) {
+      onSharedPhotoStateChange(result.state);
     }
     return result;
   };

@@ -2,6 +2,7 @@ import 'server-only';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -138,10 +139,38 @@ export async function getAboutPhotoObject(objectKey: string): Promise<Uint8Array
   return response.Body.transformToByteArray();
 }
 
+export async function headAboutPhotoObject(objectKey: string): Promise<boolean> {
+  const { client, bucketName } = getAboutUsContactStorageConfig();
+  try {
+    await client.send(new HeadObjectCommand({
+      Bucket: bucketName,
+      Key: objectKey,
+    }));
+    return true;
+  } catch (error) {
+    const statusCode = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+    const name = error instanceof Error ? error.name : '';
+    if (statusCode === 404 || name === 'NotFound' || name === 'NoSuchKey') {
+      return false;
+    }
+    throw error;
+  }
+}
+
 export async function deleteAboutPhotoObject(objectKey: string): Promise<void> {
   const { client, bucketName } = getAboutUsContactStorageConfig();
-  await client.send(new DeleteObjectCommand({
-    Bucket: bucketName,
-    Key: objectKey,
-  }));
+  try {
+    await client.send(new DeleteObjectCommand({
+      Bucket: bucketName,
+      Key: objectKey,
+    }));
+  } catch (error) {
+    const statusCode = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+    const name = error instanceof Error ? error.name : '';
+    if (statusCode === 404 || name === 'NotFound' || name === 'NoSuchKey') {
+      const stillExists = await headAboutPhotoObject(objectKey);
+      if (!stillExists) return;
+    }
+    throw error;
+  }
 }

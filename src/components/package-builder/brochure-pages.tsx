@@ -1976,7 +1976,7 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                   <img
                     src={p.img!}
                     alt={p.name || `Travel highlight ${idx + 1}`}
-                    crossOrigin="anonymous"
+                    crossOrigin={p.img!.startsWith('/') ? undefined : 'anonymous'}
                   />
                 </div>
               ))}
