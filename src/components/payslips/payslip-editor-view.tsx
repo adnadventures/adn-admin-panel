@@ -263,7 +263,7 @@ export function PayslipEditorView({
               className="text-base font-bold text-slate-800"
               style={{ fontFamily: "Playfair Display, Georgia, serif" }}
             >
-              ADN Holidays
+              ADN Adventures
             </h1>
             <p className="text-xs text-slate-500">
               {mode === "edit" && initialPayslip

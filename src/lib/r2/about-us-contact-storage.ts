@@ -27,10 +27,14 @@ let cachedConfig: PackageStorageConfig | undefined;
 export function getAboutUsContactStorageConfig(): PackageStorageConfig {
   if (cachedConfig) return cachedConfig;
 
-  const endpointValue = process.env.R2_PACKAGE_ENDPOINT;
-  const bucketName = process.env.R2_PACKAGE_BUCKET_NAME;
-  const accessKeyId = process.env.R2_PACKAGE_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.R2_PACKAGE_SECRET_ACCESS_KEY;
+  const accountId = process.env.R2_ACCOUNT_ID?.trim();
+  const endpointValue =
+    process.env.R2_PACKAGE_ENDPOINT?.trim()
+    || process.env.R2_ENDPOINT?.trim()
+    || (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
+  const bucketName = process.env.R2_PACKAGE_BUCKET_NAME?.trim();
+  const accessKeyId = process.env.R2_PACKAGE_ACCESS_KEY_ID?.trim();
+  const secretAccessKey = process.env.R2_PACKAGE_SECRET_ACCESS_KEY?.trim();
   const missing = [
     !endpointValue && 'R2_PACKAGE_ENDPOINT',
     !bucketName && 'R2_PACKAGE_BUCKET_NAME',

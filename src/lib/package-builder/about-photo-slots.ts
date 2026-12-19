@@ -9,6 +9,23 @@ export const ABOUT_PHOTO_SLOT_IDS = [
   'slot-6',
 ] as const;
 
+export const LOCAL_ABOUT_PAGE_FILENAMES = [
+  'WhatsApp Image 2026-12-19 at 5.32.37 PM.jpeg',
+  'WhatsApp Image 2026-12-19 at 5.32.37 PM (1).jpeg',
+  'WhatsApp Image 2026-12-19 at 5.32.38 PM.jpeg',
+  'WhatsApp Image 2026-12-19 at 5.32.47 PM.jpeg',
+  'WhatsApp Image 2026-12-19 at 5.33.09 PM.jpeg',
+  'WhatsApp Image 2026-12-19 at 5.34.40 PM.jpeg',
+] as const;
+
+export const LOCAL_ABOUT_PAGE_IMAGES: GalleryItem[] = LOCAL_ABOUT_PAGE_FILENAMES.map(
+  (fileName, index) => ({
+    id: ABOUT_PHOTO_SLOT_IDS[index],
+    img: encodeURI(`/aboutpageimages/${fileName}`),
+    name: fileName,
+  }),
+);
+
 export const MAX_ABOUT_PHOTO_BYTES = 8 * 1024 * 1024;
 
 export type AboutPhotoSlotId = (typeof ABOUT_PHOTO_SLOT_IDS)[number];

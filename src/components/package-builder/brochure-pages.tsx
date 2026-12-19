@@ -1,6 +1,6 @@
 "use client";
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useBrochurePageAutoFit } from './use-page-autofit';
 import {
   defaultAboutContactData,
@@ -1809,6 +1809,7 @@ export function TrainPage({
 
 /* ============ ABOUT US & CONTACT (FINAL PAGE) ============ */
 export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number }) {
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
   const a = d.about ?? defaultAboutContactData();
   const validHighlights = (a.highlights || []).filter(
     (h) => h.title.trim().length > 0 || h.desc.trim().length > 0,
@@ -1973,11 +1974,22 @@ export function AboutPage({ d, pageNum }: { d: BrochureData; pageNum?: number })
                   key={p.id}
                   className={`about-collage-frame about-collage-frame--${idx % 2 === 0 ? 'circle' : 'rounded'}`}
                 >
-                  <img
-                    src={p.img!}
-                    alt={p.name || `Travel highlight ${idx + 1}`}
-                    crossOrigin={p.img!.startsWith('/') ? undefined : 'anonymous'}
-                  />
+                  {failedPhotoIds[p.id] ? (
+                    <div className="flex h-full w-full items-center justify-center bg-slate-100 p-2 text-center text-[10px] font-medium text-slate-500">
+                      Image unavailable
+                    </div>
+                  ) : (
+                    <img
+                      src={p.img!}
+                      alt={p.name || `Travel highlight ${idx + 1}`}
+                      crossOrigin={p.img!.startsWith('/') ? undefined : 'anonymous'}
+                      onError={() =>
+                        setFailedPhotoIds((prev) =>
+                          prev[p.id] ? prev : { ...prev, [p.id]: true },
+                        )
+                      }
+                    />
+                  )}
                 </div>
               ))}
             </div>

@@ -113,7 +113,7 @@ export async function downloadPayslipPdf(payslip: Payslip) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
     doc.setTextColor(...INK);
-    doc.text("ADN Holidays", margin + logoWidth + 10, y + 13);
+    doc.text("ADN Adventures", margin + logoWidth + 10, y + 13);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
     doc.setTextColor(...MUTED);
@@ -122,7 +122,7 @@ export async function downloadPayslipPdf(payslip: Payslip) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
     doc.setTextColor(...INK);
-    doc.text("ADN Holidays", margin, y + 16);
+    doc.text("ADN Adventures", margin, y + 16);
   }
 
   doc.setFont("helvetica", "bold");
@@ -248,7 +248,7 @@ export async function downloadPayslipPdf(payslip: Payslip) {
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
   doc.text(
-    "This is a computer-generated payslip from ADN Holidays.",
+    "This is a computer-generated payslip from ADN Adventures.",
     margin,
     pageHeight - 28,
   );

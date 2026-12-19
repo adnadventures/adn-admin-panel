@@ -32,11 +32,11 @@ export function PayslipPreviewSheet({ payslip }: { payslip: Payslip }) {
         <div className="flex items-center gap-3">
           <img
             src="/adn-logo-light.png"
-            alt="ADN Holidays"
+            alt="ADN Adventures"
             className="h-9 w-auto object-contain"
           />
           <div>
-            <div className="text-sm font-bold text-zinc-900">ADN Holidays</div>
+            <div className="text-sm font-bold text-zinc-900">ADN Adventures</div>
             <div className="text-xs text-slate-500">Employee Salary Payslip</div>
           </div>
         </div>
@@ -168,7 +168,7 @@ export function PayslipPreviewSheet({ payslip }: { payslip: Payslip }) {
 
       {/* Footer */}
       <div className="mt-auto border-t border-slate-100 pt-3 text-[11px] text-slate-500">
-        This is a computer-generated payslip from ADN Holidays.
+        This is a computer-generated payslip from ADN Adventures.
       </div>
     </div>
   );
