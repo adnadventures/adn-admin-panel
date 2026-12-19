@@ -13,28 +13,57 @@ export function isFirestoreQuotaError(error: unknown): boolean {
   );
 }
 
-/**
- * Firebase Firestore Spark daily quota resets at 00:00 America/Los_Angeles (Pacific Time).
- * Computes milliseconds remaining until the next Pacific Time midnight.
- */
-export function getRemainingUntilQuotaResetMs(nowMs = Date.now()): number {
-  const now = new Date(nowMs);
+function getPtDateTimeParts(ms: number) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Los_Angeles",
-    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  }).formatToParts(now);
+    hour12: false,
+  }).formatToParts(new Date(ms));
 
-  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
-  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
-  const second = Number(parts.find((p) => p.type === "second")?.value ?? 0);
+  const num = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
 
-  const elapsedTodayMs = ((hour * 60 + minute) * 60 + second) * 1000;
-  const dayMs = 24 * 60 * 60 * 1000;
-  const remaining = dayMs - elapsedTodayMs;
-  return remaining > 0 ? remaining : dayMs;
+  return {
+    year: num("year"),
+    month: num("month"),
+    day: num("day"),
+    hour: num("hour") % 24,
+    minute: num("minute"),
+    second: num("second"),
+  };
+}
+
+/**
+ * Firebase Firestore Spark daily quota resets at 00:00:00 America/Los_Angeles (Pacific Time).
+ * Computes exact UTC timestamp of the next PT midnight, handling Daylight Saving Time (23h/25h days).
+ */
+export function getNextQuotaResetTimestampMs(nowMs = Date.now()): number {
+  const cur = getPtDateTimeParts(nowMs);
+  const nextUtcDate = new Date(Date.UTC(cur.year, cur.month - 1, cur.day + 1));
+  const ty = nextUtcDate.getUTCFullYear();
+  const tm = nextUtcDate.getUTCMonth() + 1;
+  const td = nextUtcDate.getUTCDate();
+
+  // Initial guess: PST (UTC-8), then refine using actual PT wall-clock representation
+  let guess = Date.UTC(ty, tm - 1, td, 8, 0, 0);
+  for (let i = 0; i < 2; i++) {
+    const p = getPtDateTimeParts(guess);
+    const desiredAsUtc = Date.UTC(ty, tm - 1, td, 0, 0, 0);
+    const actualAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    const diff = desiredAsUtc - actualAsUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+  return guess;
+}
+
+export function getRemainingUntilQuotaResetMs(nowMs = Date.now()): number {
+  return Math.max(0, getNextQuotaResetTimestampMs(nowMs) - nowMs);
 }
 
 export function formatRemainingDuration(ms: number): {

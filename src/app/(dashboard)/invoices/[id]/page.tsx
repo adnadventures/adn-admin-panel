@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
@@ -17,10 +19,9 @@ export default async function InvoicePage({
 }) {
   const user = await requireModule("invoices");
   const { id } = await params;
-  const [invoice, settings] = await Promise.all([
-    getInvoice(id),
-    getSettings(),
-  ]);
+  const loaded = await runWithQuotaFallback(() => Promise.all([getInvoice(id), getSettings()]));
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [invoice, settings] = loaded.data;
   if (!invoice) notFound();
 
   const values: InvoiceInput = {

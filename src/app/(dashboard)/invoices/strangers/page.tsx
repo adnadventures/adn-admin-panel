@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { listBookings } from "@/lib/data/bookings";
 import { ensureActiveStrangerSession, listStrangerSessionInvoices } from "@/lib/data/invoices";
@@ -17,13 +19,18 @@ export const metadata = {
 export default async function StrangersInvoicePage() {
   const user = await requireModuleEditor("invoices", ["admin", "manager"]);
   const today = todayIST();
-  const [bookings, packages, settings, session] = await Promise.all([
-    listBookings(),
-    listPackages(),
-    getSettings(),
-    ensureActiveStrangerSession(user.uid),
-  ]);
-  const sessionInvoices = await listStrangerSessionInvoices(session.sessionId);
+  const loaded = await runWithQuotaFallback(async () => {
+    const [bookingsData, packagesData, settingsData, sessionData] = await Promise.all([
+      listBookings(),
+      listPackages(),
+      getSettings(),
+      ensureActiveStrangerSession(user.uid),
+    ]);
+    const sessionInvoicesData = await listStrangerSessionInvoices(sessionData.sessionId);
+    return [bookingsData, packagesData, settingsData, sessionData, sessionInvoicesData] as const;
+  });
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [bookings, packages, settings, session, sessionInvoices] = loaded.data;
 
   const packageById = new Map(packages.map((pkg) => [pkg.id, pkg]));
   const options: InvoiceBookingOption[] = bookings.map((booking) => {

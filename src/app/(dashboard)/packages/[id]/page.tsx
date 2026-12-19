@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -63,7 +65,9 @@ function ListingsCard({
 export default async function PackageDetailPage({ params }: { params: Promise<{ id: string }> }) {
     const user = await requireModule("packages");
     const { id } = await params;
-    const [pkg, settings] = await Promise.all([getPackage(id), getSettings()]);
+    const loaded = await runWithQuotaFallback(() => Promise.all([getPackage(id), getSettings()]));
+    if (!loaded.ok) return <FirestoreQuotaFallback />;
+    const [pkg, settings] = loaded.data;
     if (!pkg) notFound();
 
     const approxInr =

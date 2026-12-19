@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Building2, Bus, Hotel, MapPin, Phone } from "lucide-react";
@@ -87,17 +89,23 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const user = await requireModule("bookings");
   const canManageBookings = canManageAssignedModules(user);
   const { id } = await params;
-  const booking = await getBooking(id);
+  const bookingLoaded = await runWithQuotaFallback(() => getBooking(id));
+  if (!bookingLoaded.ok) return <FirestoreQuotaFallback />;
+  const booking = bookingLoaded.data;
   if (!booking) notFound();
 
-  const [members, sources, pkg, expenses, settings, activeVendors] = await Promise.all([
-    listMembers(id),
-    listOrderSources(),
-    booking.packageId ? getPackage(booking.packageId) : Promise.resolve(null),
-    user.role === "admin" || user.role === "manager" ? listExpensesForBooking(id) : Promise.resolve([]),
-    user.role === "admin" || user.role === "manager" ? getSettings() : Promise.resolve(null),
-    user.role === "admin" || user.role === "manager" ? listActiveVendors() : Promise.resolve([]),
-  ]);
+  const detailsLoaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      listMembers(id),
+      listOrderSources(),
+      booking.packageId ? getPackage(booking.packageId) : Promise.resolve(null),
+      user.role === "admin" || user.role === "manager" ? listExpensesForBooking(id) : Promise.resolve([]),
+      user.role === "admin" || user.role === "manager" ? getSettings() : Promise.resolve(null),
+      user.role === "admin" || user.role === "manager" ? listActiveVendors() : Promise.resolve([]),
+    ]),
+  );
+  if (!detailsLoaded.ok) return <FirestoreQuotaFallback />;
+  const [members, sources, pkg, expenses, settings, activeVendors] = detailsLoaded.data;
 
   const vendorOptions = [
     ...(booking.vendors ?? []).map((v) => ({ id: v.id, name: v.name, type: v.type })),

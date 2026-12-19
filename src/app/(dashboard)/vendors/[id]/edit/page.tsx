@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
@@ -14,7 +16,9 @@ export default async function EditVendorPage({
   const { id } = await params;
   await requireModuleEditor("vendors", ["admin", "manager"]);
 
-  const vendor = await getVendor(id);
+  const loaded = await runWithQuotaFallback(() => getVendor(id));
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const vendor = loaded.data;
   if (!vendor) notFound();
 
   return (

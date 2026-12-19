@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { requireModule } from "@/lib/auth/session";
 import { listPayslipEmployees, listSalaryConfigs } from "@/lib/data/payslips";
 import { todayIST } from "@/lib/format";
@@ -11,10 +13,14 @@ export const metadata = {
 
 export default async function NewPayslipPage() {
   await requireModule("payslips", ["admin", "manager"]);
-  const [employees, salaryConfigs] = await Promise.all([
-    listPayslipEmployees(),
-    listSalaryConfigs(),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      listPayslipEmployees(),
+      listSalaryConfigs(),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [employees, salaryConfigs] = loaded.data;
 
   return (
     <PayslipEditorView

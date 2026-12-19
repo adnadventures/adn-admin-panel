@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { listBookings } from "@/lib/data/bookings";
 import { getSettings } from "@/lib/settings";
@@ -13,12 +15,16 @@ export const dynamic = "force-dynamic";
 export default async function NewInvoicePage() {
   await requireModuleEditor("invoices", ["admin", "manager"]);
   const today = todayIST();
-  const [bookings, packages, settings, invoiceNo] = await Promise.all([
-    listBookings(),
-    listPackages(),
-    getSettings(),
-    suggestInvoiceNumber(today),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      listBookings(),
+      listPackages(),
+      getSettings(),
+      suggestInvoiceNumber(today),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [bookings, packages, settings, invoiceNo] = loaded.data;
   const packageById = new Map(packages.map((pkg) => [pkg.id, pkg]));
   const options: InvoiceBookingOption[] = bookings.map((booking) => {
     const packageCost = packageById.get(booking.packageId)?.cost;

@@ -1,10 +1,14 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { getSettings } from "@/lib/settings";
 import { PackageForm } from "../package-form";
 
 export default async function NewPackagePage() {
   await requireModuleEditor("packages", ["admin", "manager"]);
-  const settings = await getSettings();
+  const loaded = await runWithQuotaFallback(() => getSettings());
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const settings = loaded.data;
 
   return (
     <PackageForm

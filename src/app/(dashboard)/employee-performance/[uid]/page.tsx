@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
@@ -24,7 +26,9 @@ export default async function EmployeePerformanceProfilePage({
   }
 
   const isManager = user.role === "admin" || user.role === "manager";
-  const profile = await getEmployeePerformanceProfile(uid);
+  const loaded = await runWithQuotaFallback(() => getEmployeePerformanceProfile(uid));
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const profile = loaded.data;
   if (!profile) notFound();
 
   return (

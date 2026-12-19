@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModuleEditor } from "@/lib/auth/session";
@@ -17,12 +19,16 @@ export default async function EditInvoicePage({
 }) {
   await requireModuleEditor("invoices", ["admin", "manager"]);
   const { id } = await params;
-  const [invoice, bookings, packages, settings] = await Promise.all([
-    getInvoice(id),
-    listBookings(),
-    listPackages(),
-    getSettings(),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      getInvoice(id),
+      listBookings(),
+      listPackages(),
+      getSettings(),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [invoice, bookings, packages, settings] = loaded.data;
   if (!invoice) notFound();
 
   const packageById = new Map(packages.map((pkg) => [pkg.id, pkg]));

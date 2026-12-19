@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { isFirestoreQuotaError } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { PageHeader } from "@/components/shared/page-header";
 import { buttonVariants } from "@/components/ui/button";
@@ -20,6 +22,9 @@ export default async function PackageBuilderPage() {
   try {
     packages = await listBrochurePackages();
   } catch (err) {
+    if (isFirestoreQuotaError(err)) {
+      return <FirestoreQuotaFallback />;
+    }
     loadError = err instanceof Error ? err.message : "Failed to load saved packages from Firestore.";
   }
 

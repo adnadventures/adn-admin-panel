@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { notFound } from "next/navigation";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { getBooking } from "@/lib/data/bookings";
@@ -14,10 +16,14 @@ export default async function EditBookingPage({
   await requireModuleEditor("bookings", ["admin", "manager"]);
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const origin = query.from === "details" || query.from === "list" ? query.from : null;
-  const [booking, vendors] = await Promise.all([
-    getBooking(id),
-    listVendors({ status: "active" }),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      getBooking(id),
+      listVendors({ status: "active" }),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [booking, vendors] = loaded.data;
   if (!booking) notFound();
 
   return (

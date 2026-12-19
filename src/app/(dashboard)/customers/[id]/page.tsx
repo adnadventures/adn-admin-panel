@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { notFound } from "next/navigation";
 import { canAccessModule } from "@/components/layout/nav-items";
 import { PageHeader } from "@/components/shared/page-header";
@@ -25,8 +27,11 @@ function Field({ label, value }: { label: string; value?: string }) {
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireModule("customers");
   const { id } = await params;
-  const customer = await getCustomer(id);
-  const trips = await listCustomerTrips(id);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([getCustomer(id), listCustomerTrips(id)]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [customer, trips] = loaded.data;
 
   if (!customer) notFound();
   const dateOfBirth = trips.find((trip) => trip.memberStatus === "active" && trip.dateOfBirth)?.dateOfBirth

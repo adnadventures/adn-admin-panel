@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -20,11 +22,15 @@ export default async function EditPayslipPage({
   await requireModule("payslips", ["admin", "manager"]);
   const { id } = await params;
 
-  const [payslip, employees, salaryConfigs] = await Promise.all([
-    getPayslipById(id),
-    listPayslipEmployees(),
-    listSalaryConfigs(),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      getPayslipById(id),
+      listPayslipEmployees(),
+      listSalaryConfigs(),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [payslip, employees, salaryConfigs] = loaded.data;
 
   if (!payslip) {
     return (

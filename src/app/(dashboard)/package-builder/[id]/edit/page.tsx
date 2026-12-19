@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireModule } from "@/lib/auth/session";
@@ -18,7 +20,9 @@ export default async function EditPackageBuilderPage({
 }) {
   await requireModule("package-builder");
   const { id } = await params;
-  const pkg = await getBrochurePackage(id);
+  const loaded = await runWithQuotaFallback(() => getBrochurePackage(id));
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const pkg = loaded.data;
 
   if (!pkg) {
     return (

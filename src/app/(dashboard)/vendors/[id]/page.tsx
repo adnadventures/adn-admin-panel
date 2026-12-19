@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { notFound } from "next/navigation";
 import { requireModule } from "@/lib/auth/session";
 import { listBookings } from "@/lib/data/bookings";
@@ -17,12 +19,16 @@ export default async function VendorDetailPage({
   const user = await requireModule("vendors");
   const canManage = canManageAssignedModules(user);
 
-  const [vendor, allBookings, allExpenses, vendorPayments] = await Promise.all([
-    getVendor(id),
-    listBookings(),
-    listExpenses(),
-    listVendorPayments(id),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      getVendor(id),
+      listBookings(),
+      listExpenses(),
+      listVendorPayments(id),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [vendor, allBookings, allExpenses, vendorPayments] = loaded.data;
   if (!vendor) notFound();
 
   const assignedBookings = allBookings.filter(
