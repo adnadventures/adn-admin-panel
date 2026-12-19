@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
 import { canManageAssignedModules } from "@/types/roles";
@@ -6,7 +8,9 @@ import { OrderSourcesTable } from "./order-sources-table";
 
 export default async function OrderSourcesPage() {
   const user = await requireModule("order-sources");
-  const sources = await listOrderSources();
+  const loaded = await runWithQuotaFallback(() => listOrderSources());
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const sources = loaded.data;
 
   return (
     <>

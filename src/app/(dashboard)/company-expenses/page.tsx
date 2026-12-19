@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
 import { canDownloadReports, canManageAssignedModules } from "@/types/roles";
@@ -7,7 +9,9 @@ import { CompanyExpensesDashboard } from "./company-expenses-dashboard";
 
 export default async function CompanyExpensesPage() {
   const user = await requireModule("finance");
-  const expenses = (await listExpenses()).filter((expense) => !expense.bookingId);
+  const loaded = await runWithQuotaFallback(() => listExpenses());
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const expenses = loaded.data.filter((expense) => !expense.bookingId);
 
   return (
     <>

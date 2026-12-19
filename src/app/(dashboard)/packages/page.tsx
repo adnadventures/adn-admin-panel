@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
 import { canManageAssignedModules } from "@/types/roles";
@@ -7,7 +9,9 @@ import { PackagesTable } from "./packages-table";
 
 export default async function PackagesPage() {
   const user = await requireModule("packages");
-  const [packages, settings] = await Promise.all([listPackages(), getSettings()]);
+  const loaded = await runWithQuotaFallback(() => Promise.all([listPackages(), getSettings()]));
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [packages, settings] = loaded.data;
 
   return (
     <>

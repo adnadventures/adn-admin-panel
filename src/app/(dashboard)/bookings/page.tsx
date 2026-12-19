@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
 import { canDownloadReports, canManageAssignedModules } from "@/types/roles";
@@ -7,7 +9,9 @@ import { BookingsTable } from "./bookings-table";
 
 export default async function BookingsPage() {
   const user = await requireModule("bookings");
-  const bookings = await listBookings();
+  const loaded = await runWithQuotaFallback(() => listBookings());
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const bookings = loaded.data;
 
   return (
     <>

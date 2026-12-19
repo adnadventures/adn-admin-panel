@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { requireModule } from "@/lib/auth/session";
 import { listCrmActivities, listCrmEmployees, listCrmStages, listPipelineLeads } from "@/lib/data/crm";
 import { listOrderSources } from "@/lib/data/order-sources";
@@ -14,13 +16,17 @@ export default async function CrmPage() {
   const isEmployeeView = user.role === "employee";
   const isAdmin = user.role === "admin";
   const viewerUid = isEmployeeView ? user.uid : undefined;
-  const [stages, leads, employees, activities, orderSources] = await Promise.all([
-    listCrmStages(),
-    listPipelineLeads(viewerUid),
-    isEmployeeView ? Promise.resolve([]) : listCrmEmployees(),
-    listCrmActivities(viewerUid ? { viewerUid } : undefined),
-    listOrderSources(),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      listCrmStages(),
+      listPipelineLeads(viewerUid),
+      isEmployeeView ? Promise.resolve([]) : listCrmEmployees(),
+      listCrmActivities(viewerUid ? { viewerUid } : undefined),
+      listOrderSources(),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [stages, leads, employees, activities, orderSources] = loaded.data;
 
   return (
     <CrmKanbanPipeline

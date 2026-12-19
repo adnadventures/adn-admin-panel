@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
@@ -17,11 +19,15 @@ export default async function PayslipsPage() {
   const user = await requireModule("payslips", ["admin", "manager", "employee"]);
   const isManager = user.role === "admin" || user.role === "manager";
 
-  const [payslips, employees, salaryConfigs] = await Promise.all([
-    listPayslips(isManager ? undefined : user.uid),
-    isManager ? listPayslipEmployees() : Promise.resolve([]),
-    isManager ? listSalaryConfigs() : Promise.resolve([]),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      listPayslips(isManager ? undefined : user.uid),
+      isManager ? listPayslipEmployees() : Promise.resolve([]),
+      isManager ? listSalaryConfigs() : Promise.resolve([]),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [payslips, employees, salaryConfigs] = loaded.data;
 
   return (
     <>

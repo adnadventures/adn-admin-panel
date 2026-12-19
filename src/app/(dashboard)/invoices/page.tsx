@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { Users } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
@@ -10,7 +12,9 @@ import { InvoiceSearch } from "./invoice-search";
 
 export default async function InvoicesPage() {
   const user = await requireModule("invoices");
-  const invoices = await listInvoices();
+  const loaded = await runWithQuotaFallback(() => listInvoices());
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const invoices = loaded.data;
   const canManage = canManageAssignedModules(user);
 
   return (

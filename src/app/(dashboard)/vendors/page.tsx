@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import Link from "next/link";
 import { PageHeader } from "@/components/shared/page-header";
 import { buttonVariants } from "@/components/ui/button";
@@ -10,10 +12,11 @@ export default async function VendorsPage() {
   const user = await requireModule("vendors");
   const canManage = canManageAssignedModules(user);
 
-  const [vendors, stats] = await Promise.all([
-    listVendors(),
-    getVendorStats(),
-  ]);
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([listVendors(), getVendorStats()]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [vendors, stats] = loaded.data;
 
   return (
     <div className="space-y-6">

@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { getDefaultPath } from "@/components/layout/nav-items";
 import { PageHeader } from "@/components/shared/page-header";
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { getCurrentUser, requireModule } from "@/lib/auth/session";
 import { listBookingsForDashboard } from "@/lib/data/bookings";
 import { listExpensesForDashboard } from "@/lib/data/expenses";
@@ -38,18 +40,22 @@ export default async function DashboardPage() {
   const months = lastSixMonths(today);
   const monthKeys = new Set(months.map(({ key }) => key));
   const canViewFinancials = user.role === "admin" || user.role === "manager";
-  const [bookings, packages, expenses, invoices, settings, targets] = await Promise.all([
-    listBookingsForDashboard(),
-    listPackagesForDashboard(),
-    canViewFinancials ? listExpensesForDashboard() : Promise.resolve([]),
-    canViewFinancials ? listInvoices() : Promise.resolve([]),
-    canViewFinancials ? getSettings() : Promise.resolve(null),
-    canViewFinancials
-      ? listTargetsWithProgress()
-      : user.role === "employee"
-        ? listTargetsWithProgress({ employeeId: user.uid })
-        : Promise.resolve([]),
-  ]);  const packageById = new Map(packages.map((pkg) => [pkg.id, pkg]));
+  const loaded = await runWithQuotaFallback(() =>
+    Promise.all([
+      listBookingsForDashboard(),
+      listPackagesForDashboard(),
+      canViewFinancials ? listExpensesForDashboard() : Promise.resolve([]),
+      canViewFinancials ? listInvoices() : Promise.resolve([]),
+      canViewFinancials ? getSettings() : Promise.resolve(null),
+      canViewFinancials
+        ? listTargetsWithProgress()
+        : user.role === "employee"
+          ? listTargetsWithProgress({ employeeId: user.uid })
+          : Promise.resolve([]),
+    ]),
+  );
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [bookings, packages, expenses, invoices, settings, targets] = loaded.data;  const packageById = new Map(packages.map((pkg) => [pkg.id, pkg]));
   const expensesByBooking = new Map<string, typeof expenses>();
   const bookingById = new Map(bookings.map((booking) => [booking.id, booking]));
 

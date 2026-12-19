@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
 import { listExpenses } from "@/lib/data/expenses";
@@ -8,10 +10,9 @@ import { FinanceDashboard } from "./finance-dashboard";
 
 export default async function Page() {
   const user = await requireModule("finance");
-  const [invoices, allExpenses] = await Promise.all([
-    listInvoices(),
-    listExpenses(),
-  ]);
+  const loaded = await runWithQuotaFallback(() => Promise.all([listInvoices(), listExpenses()]));
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const [invoices, allExpenses] = loaded.data;
   const reportInvoices = invoices.map((invoice) => ({
     id: invoice.id,
     invoiceNo: invoice.invoiceNo,

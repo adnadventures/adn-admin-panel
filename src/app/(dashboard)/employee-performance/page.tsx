@@ -1,3 +1,5 @@
+import { FirestoreQuotaFallback } from "@/components/shared/firestore-quota-fallback";
+import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireModule } from "@/lib/auth/session";
@@ -19,7 +21,9 @@ export default async function EmployeePerformancePage() {
     redirect(`/employee-performance/${user.uid}`);
   }
 
-  const employees = await listPerformanceEmployees();
+  const loaded = await runWithQuotaFallback(() => listPerformanceEmployees());
+  if (!loaded.ok) return <FirestoreQuotaFallback />;
+  const employees = loaded.data;
 
   return (
     <>
