@@ -20,6 +20,12 @@ import type { Customer } from "@/types/models";
 import { formatDate } from "@/lib/format";
 import { downloadPdfReport } from "@/lib/reports/pdf";
 import { reportBulkDelete } from "@/lib/bulk-delete";
+import { useSessionUser } from "@/components/layout/session-user-context";
+import {
+  getUserCache,
+  invalidateUserCachePrefix,
+  setUserCache,
+} from "@/lib/offline/user-cache";
 import { CustomerFormDialog } from "./customer-form";
 
 const CUSTOMERS_LIST_STATE_KEY = "adn:customers:list-state";
@@ -40,16 +46,17 @@ export function CustomersView({
   canEdit,
   canManage,
 }: {
-  initial: CustomersPage;
+  initial: CustomersPage | null;
   canEdit: boolean;
   canManage: boolean;
 }) {
   const router = useRouter();
+  const { uid, role } = useSessionUser();
   const [q, setQ] = useState("");
-  const [items, setItems] = useState(initial.items);
-  const [next, setNext] = useState(initial.nextCursor);
+  const [items, setItems] = useState(initial?.items ?? []);
+  const [next, setNext] = useState(initial?.nextCursor ?? null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(initial === null);
   const requestIdRef = useRef(0);
   const lastSearchedQueryRef = useRef("");
   const skipNextSearchRef = useRef(false);
@@ -102,28 +109,54 @@ export function CustomersView({
     }
   }
 
-  const load = useCallback(async (query: string, cursor?: string | null, append = false) => {
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    try {
-      const page = await fetchCustomers(query, cursor);
-      if (requestId !== requestIdRef.current) return;
-      setItems((prev) => {
-        if (!append) return page.items;
-        const seen = new Set(prev.map((item) => item.id));
-        return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
-      });
-      setNext(page.nextCursor);
-    } catch (error) {
-      if (requestId !== requestIdRef.current) return;
-      console.error("Failed to load customers:", error);
-      toast.error("Could not load customers. Please try again.");
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setLoading(false);
+  const load = useCallback(
+    async (query: string, cursor?: string | null, append = false, bypassCache = false) => {
+      const requestId = ++requestIdRef.current;
+      const normalizedQuery = query.trim().toLowerCase();
+      const listKey = `customers:list:q=${normalizedQuery}`;
+      const scopeKey = cursor ? `customers:page:q=${normalizedQuery}:c=${cursor}` : listKey;
+
+      setLoading(true);
+      try {
+        let page: CustomersPage | null = null;
+        if (!bypassCache && uid && uid !== "anon") {
+          page = await getUserCache<CustomersPage>(uid, role, scopeKey);
+        }
+        if (!page) {
+          page = await fetchCustomers(query, cursor);
+          if (uid && uid !== "anon") {
+            void setUserCache(uid, role, scopeKey, page);
+          }
+        }
+        if (requestId !== requestIdRef.current) return;
+        setItems((prev) => {
+          const nextItems = !append
+            ? page.items
+            : [
+                ...prev,
+                ...page.items.filter((item) => !new Set(prev.map((p) => p.id)).has(item.id)),
+              ];
+          if (append && uid && uid !== "anon") {
+            void setUserCache(uid, role, listKey, {
+              items: nextItems,
+              nextCursor: page.nextCursor,
+            });
+          }
+          return nextItems;
+        });
+        setNext(page.nextCursor);
+      } catch (error) {
+        if (requestId !== requestIdRef.current) return;
+        console.error("Failed to load customers:", error);
+        toast.error("Could not load customers. Please try again.");
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
-    }
-  }, []);
+    },
+    [uid, role],
+  );
 
   const saveListState = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -146,37 +179,67 @@ export function CustomersView({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const raw = window.sessionStorage.getItem(CUSTOMERS_LIST_STATE_KEY);
-    if (!raw) return;
-    try {
-      const saved = JSON.parse(raw) as {
-        q?: string;
-        items?: CustomersPage["items"];
-        next?: string | null;
-        scrollY?: number;
-        shouldRestore?: boolean;
-      };
-      if (!saved?.shouldRestore || !Array.isArray(saved.items)) return;
-      const savedItems = saved.items;
-      window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
-      const nextQuery = typeof saved.q === "string" ? saved.q : "";
-      const nextCursor = saved.next ?? null;
-      const targetScrollY = typeof saved.scrollY === "number" ? saved.scrollY : 0;
-      const frame = window.requestAnimationFrame(() => {
-        if (nextQuery !== "") {
-          skipNextSearchRef.current = true;
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw) as {
+          q?: string;
+          items?: CustomersPage["items"];
+          next?: string | null;
+          scrollY?: number;
+          shouldRestore?: boolean;
+        };
+        if (saved?.shouldRestore && Array.isArray(saved.items)) {
+          const savedItems = saved.items;
+          window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
+          const nextQuery = typeof saved.q === "string" ? saved.q : "";
+          const nextCursor = saved.next ?? null;
+          const targetScrollY = typeof saved.scrollY === "number" ? saved.scrollY : 0;
+          const frame = window.requestAnimationFrame(() => {
+            if (nextQuery !== "") {
+              skipNextSearchRef.current = true;
+            }
+            setQ(nextQuery);
+            setItems(savedItems);
+            setNext(nextCursor);
+            setLoading(false);
+            window.requestAnimationFrame(() => {
+              window.scrollTo({ top: targetScrollY, behavior: "instant" as ScrollBehavior });
+            });
+          });
+          return () => window.cancelAnimationFrame(frame);
         }
-        setQ(nextQuery);
-        setItems(savedItems);
-        setNext(nextCursor);
-        window.requestAnimationFrame(() => {
-          window.scrollTo({ top: targetScrollY, behavior: "instant" as ScrollBehavior });
-        });
-      });
-      return () => window.cancelAnimationFrame(frame);
-    } catch {
-      window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
+      } catch {
+        window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
+      }
     }
-  }, []);
+
+    if (initial) {
+      if (uid && uid !== "anon") {
+        void setUserCache(uid, role, "customers:list:q=", initial);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      if (uid && uid !== "anon") {
+        const cached = await getUserCache<CustomersPage>(uid, role, "customers:list:q=");
+        if (cancelled) return;
+        if (cached) {
+          setItems(cached.items);
+          setNext(cached.nextCursor);
+          setLoading(false);
+          return;
+        }
+      }
+      if (!cancelled) {
+        void load("", null, false, false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initial, uid, role, load]);
 
   // Debounced search; skip initial mount and restored query updates
   useEffect(() => {
@@ -458,7 +521,12 @@ export function CustomersView({
         open={formOpen}
         onOpenChange={setFormOpen}
         customer={editing}
-        onSaved={() => load(q)}
+        onSaved={() => {
+          if (uid && uid !== "anon") {
+            void invalidateUserCachePrefix(uid, role, "customers:");
+          }
+          void load(q, null, false, true);
+        }}
       />}
 
       <ConfirmDialog
@@ -469,7 +537,13 @@ export function CustomersView({
         onConfirm={async () => {
           if (!deleting) return;
           const res = await deleteCustomer(deleting.id);
-          if (res.ok) { toast.success("Customer deleted"); load(q); }
+          if (res.ok) {
+            toast.success("Customer deleted");
+            if (uid && uid !== "anon") {
+              void invalidateUserCachePrefix(uid, role, "customers:");
+            }
+            void load(q, null, false, true);
+          }
           else toast.error(res.error);
         }}
       />
@@ -515,9 +589,12 @@ export function CustomersView({
                 if (typeof window !== "undefined") {
                   window.sessionStorage.removeItem(CUSTOMERS_LIST_STATE_KEY);
                 }
+                if (uid && uid !== "anon") {
+                  void invalidateUserCachePrefix(uid, role, "customers:");
+                }
                 const deletedSet = new Set(result.deletedIds);
                 setItems((prev) => prev.filter((item) => !deletedSet.has(item.id)));
-                void load(q);
+                void load(q, null, false, true);
               }
             } finally {
               bulkDeleteLockRef.current = false;
