@@ -229,6 +229,67 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
         </CardContent>
       </Card>
 
+      {/* Firestore Quota Alert Budgets */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Firestore Usage Alert Thresholds</CardTitle>
+          <CardDescription>
+            Internal monitoring budgets for the Audit Log dashboard and sidebar red alert.
+            Changing these does not alter your official Firebase plan quotas.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="readDailyLimit">READ daily limit</Label>
+            <Input
+              id="readDailyLimit"
+              type="number"
+              {...register("quotaAlerts.readDailyLimit", { valueAsNumber: true })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="readCriticalRemaining">READ critical remaining alert (&le;)</Label>
+            <Input
+              id="readCriticalRemaining"
+              type="number"
+              {...register("quotaAlerts.readCriticalRemaining", { valueAsNumber: true })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="writeDailyLimit">WRITE daily limit</Label>
+            <Input
+              id="writeDailyLimit"
+              type="number"
+              {...register("quotaAlerts.writeDailyLimit", { valueAsNumber: true })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="writeCriticalRemaining">WRITE critical remaining alert (&le;)</Label>
+            <Input
+              id="writeCriticalRemaining"
+              type="number"
+              {...register("quotaAlerts.writeCriticalRemaining", { valueAsNumber: true })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="deleteDailyLimit">DELETE daily limit</Label>
+            <Input
+              id="deleteDailyLimit"
+              type="number"
+              {...register("quotaAlerts.deleteDailyLimit", { valueAsNumber: true })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="deleteCriticalRemaining">DELETE critical remaining alert (&le;)</Label>
+            <Input
+              id="deleteCriticalRemaining"
+              type="number"
+              {...register("quotaAlerts.deleteCriticalRemaining", { valueAsNumber: true })}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
       </form>
     </div>
   );

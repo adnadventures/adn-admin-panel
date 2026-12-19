@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
 import type { TravelPackage } from "@/types/models";
@@ -25,35 +26,47 @@ function normalize(p: TravelPackage): TravelPackage {
 
 const read = (d: FirebaseFirestore.DocumentSnapshot) => normalize(serializeDoc<TravelPackage>(d));
 
-export async function listPackages(): Promise<TravelPackage[]> {
-  const snap = await adminDb.collection(COL.packages).where("isDeleted", "==", false).get();
-  return snap.docs.map(read).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
+export const listPackages = unstable_cache(
+  async (): Promise<TravelPackage[]> => {
+    const snap = await adminDb.collection(COL.packages).where("isDeleted", "==", false).get();
+    return snap.docs.map(read).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+  ["packages-list-v1"],
+  { revalidate: 60, tags: ["packages"] },
+);
 
 /**
  * Lightweight projection used only for dashboard cost aggregation.
  * Only fetches id and cost — avoids large image/itinerary fields.
  */
-export async function listPackagesForDashboard(): Promise<Pick<TravelPackage, "id" | "cost">[]> {
-  const snap = await adminDb.collection(COL.packages)
-    .where("isDeleted", "==", false)
-    .select("cost")
-    .get();
-  return snap.docs.map((d) => ({
-    id: d.id,
-    cost: d.data().cost as TravelPackage["cost"],
-  }));
-}
+export const listPackagesForDashboard = unstable_cache(
+  async (): Promise<Pick<TravelPackage, "id" | "cost">[]> => {
+    const snap = await adminDb.collection(COL.packages)
+      .where("isDeleted", "==", false)
+      .select("cost")
+      .get();
+    return snap.docs.map((d) => ({
+      id: d.id,
+      cost: d.data().cost as TravelPackage["cost"],
+    }));
+  },
+  ["dashboard-packages-v1"],
+  { revalidate: 60, tags: ["packages"] },
+);
 
 /** For the booking form in the next phase */
-export async function listActivePackages(): Promise<TravelPackage[]> {
-  const snap = await adminDb
-    .collection(COL.packages)
-    .where("isDeleted", "==", false)
-    .where("status", "==", "active")
-    .get();
-  return snap.docs.map(read).sort((a, b) => a.name.localeCompare(b.name));
-}
+export const listActivePackages = unstable_cache(
+  async (): Promise<TravelPackage[]> => {
+    const snap = await adminDb
+      .collection(COL.packages)
+      .where("isDeleted", "==", false)
+      .where("status", "==", "active")
+      .get();
+    return snap.docs.map(read).sort((a, b) => a.name.localeCompare(b.name));
+  },
+  ["packages-active-v1"],
+  { revalidate: 60, tags: ["packages"] },
+);
 
 export async function getPackage(id: string): Promise<TravelPackage | null> {
   const snap = await adminDb.collection(COL.packages).doc(id).get();

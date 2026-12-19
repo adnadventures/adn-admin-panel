@@ -229,6 +229,7 @@ export function PackageBuilderView({
   const activePackageIdRef = useRef<string | null>(mode === 'edit' ? packageId ?? null : null);
   const syncQueueRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const retryTimerRef = useRef<number | null>(null);
+  const retryAttemptRef = useRef(0);
   const [scale, setScale] = useState<number>(0.5);
   const previewWrap = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
@@ -444,6 +445,7 @@ export function PackageBuilderView({
           }
           serverSaveVersionRef.current = result.saveVersion;
           syncedRevisionRef.current = revision;
+          retryAttemptRef.current = 0;
           const currentRevision = localRevisionRef.current;
           await persistDraft(
             structuredClone(latestDataRef.current),
@@ -456,10 +458,13 @@ export function PackageBuilderView({
         console.error('[PackageBuilderView] Background Firestore sync failed:', error);
         if (typeof navigator === 'undefined' || navigator.onLine) {
           if (retryTimerRef.current === null) {
+            const delaysMs = [15_000, 30_000, 60_000, 120_000];
+            const delay = delaysMs[Math.min(retryAttemptRef.current, delaysMs.length - 1)];
+            retryAttemptRef.current += 1;
             retryTimerRef.current = window.setTimeout(() => {
               retryTimerRef.current = null;
               void syncQueueRef.current();
-            }, 3000);
+            }, delay);
           }
         }
       }

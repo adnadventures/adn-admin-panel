@@ -1,6 +1,6 @@
 "use server";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
@@ -209,6 +209,7 @@ export async function updatePackage(id: string, input: unknown): Promise<Result>
 
   revalidatePath("/packages");
   revalidatePath(`/packages/${id}`);
+  revalidateTag("packages", "max");
   revalidatePath("/");
   return { ok: true, id };
 }

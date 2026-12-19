@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
@@ -125,7 +125,8 @@ export async function createBrochurePackage(
     if ("error" in outcome && typeof outcome.error === "string") {
       return { ok: false, error: outcome.error };
     }
-    revalidatePath("/package-builder");
+    revalidateTag("brochure-packages", "max");
+  revalidatePath("/package-builder");
     return { ok: true, id: ref.id, saveVersion: outcome.saveVersion, revision };
   }
 
@@ -149,6 +150,7 @@ export async function createBrochurePackage(
   );
   await batch.commit();
 
+  revalidateTag("brochure-packages", "max");
   revalidatePath("/package-builder");
   return { ok: true, id: ref.id };
 }
@@ -246,6 +248,7 @@ export async function updateBrochurePackage(
     return { ok: false, error: outcome.error };
   }
 
+  revalidateTag("brochure-packages", "max");
   revalidatePath("/package-builder");
   return { ok: true, id, saveVersion: outcome.saveVersion, revision };
 }
@@ -272,7 +275,8 @@ export async function deleteBrochurePackage(id: string): Promise<Result> {
     );
     await batch.commit();
 
-    revalidatePath("/package-builder");
+    revalidateTag("brochure-packages", "max");
+  revalidatePath("/package-builder");
     revalidatePath(`/package-builder/${id}/edit`);
     return { ok: true, id };
   } catch (error) {

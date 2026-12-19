@@ -41,6 +41,24 @@
           "order": "ASCENDING"
         },
         {
+          "fieldPath": "primaryInvoiceSortKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "customers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "isDeleted",
+          "order": "ASCENDING"
+        },
+        {
           "fieldPath": "searchName",
           "order": "ASCENDING"
         },

@@ -58,6 +58,7 @@ import {
   createTarget,
   deleteTarget,
   setTargetStatus,
+  syncTargetCompletions,
   updateTarget,
   type TargetEmployeeOption,
 } from "@/actions/targets";
@@ -436,6 +437,17 @@ export function TargetsPanel({
     targets.filter((target) => target.celebration)
       .map((target) => `${target.id}:${target.completionNotifiedAt ?? ""}`),
   ));
+
+  useEffect(() => {
+    const needsSync = targets.some(
+      (target) =>
+        (target.displayStatus === "completed" && target.status === "active" && !target.completionNotifiedAt) ||
+        (target.actualValue !== null && target.displayStatus !== "completed" && Boolean(target.completionNotifiedAt)),
+    );
+    if (needsSync) {
+      void syncTargetCompletions().catch(() => {});
+    }
+  }, [targets]);
 
   useEffect(() => {
     const unseen = targets.filter((target) => {

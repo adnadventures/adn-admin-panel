@@ -24,6 +24,17 @@ import { CustomerFormDialog } from "./customer-form";
 
 const CUSTOMERS_LIST_STATE_KEY = "adn:customers:list-state";
 
+function isValidDisplayInvoiceNumber(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^(?:[-—–]+|n\/?a|none|null|undefined)$/i.test(trimmed)) return false;
+  return /\d/.test(trimmed);
+}
+
+function getPrimaryInvoiceNumber(invoiceNumbers: string[]): string | null {
+  return invoiceNumbers.find(isValidDisplayInvoiceNumber) ?? invoiceNumbers[0] ?? null;
+}
+
 export function CustomersView({
   initial,
   canEdit,
@@ -314,7 +325,7 @@ export function CustomersView({
               </div>
               <div className="min-w-0 min-[420px]:col-span-2">
                 <dt className="text-xs text-muted-foreground">Invoice number</dt>
-                <dd className="break-words">{customer.invoiceNumbers.join(", ") || "—"}</dd>
+                <dd className="break-words">{getPrimaryInvoiceNumber(customer.invoiceNumbers) || "—"}</dd>
               </div>
             </dl>
           </article>
@@ -388,12 +399,10 @@ export function CustomersView({
                   <TableCell className="text-muted-foreground">{c.email || "—"}</TableCell>
                   <TableCell>{c.country || "—"}</TableCell>
                   <TableCell>
-                    {c.invoiceNumbers.length ? (
-                      <div className="flex flex-col gap-1">
-                        {c.invoiceNumbers.map((invoiceNo) => (
-                          <span key={invoiceNo} className="whitespace-nowrap">{invoiceNo}</span>
-                        ))}
-                      </div>
+                    {getPrimaryInvoiceNumber(c.invoiceNumbers) ? (
+                      <span className="whitespace-nowrap">
+                        {getPrimaryInvoiceNumber(c.invoiceNumbers)}
+                      </span>
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}
@@ -480,10 +489,11 @@ export function CustomersView({
               const failedIds: string[] = [];
               const errors: string[] = [];
 
-              for (let i = 0; i < idsToDelete.length; i += 50) {
-                const chunk = idsToDelete.slice(i, i + 50);
+              for (let i = 0; i < idsToDelete.length; i += 200) {
+                const chunk = idsToDelete.slice(i, i + 200);
+                const isLastChunk = i + 200 >= idsToDelete.length;
                 try {
-                  const res = await deleteCustomersBulk(chunk);
+                  const res = await deleteCustomersBulk(chunk, { skipRevalidate: !isLastChunk });
                   deletedIds.push(...res.deletedIds);
                   failedIds.push(...res.failedIds);
                   errors.push(...res.errors);

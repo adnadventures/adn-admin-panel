@@ -1,7 +1,15 @@
 import "server-only";
+import { FieldPath } from "firebase-admin/firestore";
+import { unstable_cache } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
 import type { Customer } from "@/types/models";
+import {
+  compareInvoiceNumbers,
+  isValidInvoiceNumber,
+} from "./customer-sort-key";
+
+export { compareInvoiceNumbers };
 
 const PAGE_SIZE = 20;
 export type CustomersPage = {
@@ -11,44 +19,12 @@ export type CustomersPage = {
 
 type CustomerWithMeta = CustomersPage["items"][number];
 
-function isValidInvoiceNumber(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  if (/^(?:[-—–]+|n\/?a|none|null|undefined)$/i.test(trimmed)) return false;
-  return /\d/.test(trimmed);
-}
-
-function tokenizeInvoiceNumber(value: string): Array<string | number> {
-  const tokens: Array<string | number> = [];
-  const matches = value.trim().toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
-  for (const part of matches) {
-    if (/^\d+$/.test(part)) {
-      tokens.push(Number.parseInt(part, 10));
-    } else {
-      tokens.push(part);
-    }
-  }
-  return tokens;
-}
-
-export function compareInvoiceNumbers(a: string, b: string): number {
-  const ta = tokenizeInvoiceNumber(a);
-  const tb = tokenizeInvoiceNumber(b);
-  const len = Math.min(ta.length, tb.length);
-  for (let i = 0; i < len; i++) {
-    const va = ta[i];
-    const vb = tb[i];
-    if (typeof va === "number" && typeof vb === "number") {
-      if (va !== vb) return va - vb;
-    } else if (typeof va === "string" && typeof vb === "string") {
-      const cmp = va.localeCompare(vb);
-      if (cmp !== 0) return cmp;
-    } else {
-      return typeof va === "number" ? -1 : 1;
-    }
-  }
-  if (ta.length !== tb.length) return ta.length - tb.length;
-  return a.localeCompare(b);
+function isMissingIndexError(error: unknown): boolean {
+  if (!(error instanceof Error) || !("code" in error)) return false;
+  return (
+    (error.code === 9 || error.code === "failed-precondition" || error.code === "FAILED_PRECONDITION") &&
+    /requires an index/i.test(error.message)
+  );
 }
 
 function compareCustomersByInvoice(a: CustomerWithMeta, b: CustomerWithMeta): number {
@@ -94,35 +70,21 @@ export async function getCustomer(id: string): Promise<Customer | null> {
   return toCustomer(snap);
 }
 
-/**
- * Returns customers sorted by associated invoice number (ascending, structured numeric order),
- * with customers lacking a valid invoice reference placed after those with invoice numbers.
- * Prefix search on name, or phone when 3+ digits are entered.
- * cursor = numeric offset string for the next page.
- */
-export async function listCustomersPage(rawQuery = "", cursor?: string | null): Promise<CustomersPage> {
-  const q = rawQuery.trim().toLowerCase();
-  const digits = q.replace(/[\s+-]/g, "");
-  const byPhone = /^\d{3,}$/.test(digits);
-  const term = byPhone ? digits : q;
-  const offset = cursor ? Math.max(0, Number.parseInt(cursor, 10) || 0) : 0;
-
+async function fetchAllSortedCustomers(): Promise<CustomerWithMeta[]> {
   const [customersSnap, membershipsSnap, invoicesSnap] = await Promise.all([
     adminDb.collection(COL.customers).where("isDeleted", "==", false).get(),
-    adminDb.collectionGroup("members").get(),
-    adminDb.collection(COL.invoices).where("isDeleted", "==", false).get(),
+    adminDb
+      .collectionGroup("members")
+      .select("customerId", "dateOfBirth", "status")
+      .get(),
+    adminDb
+      .collection(COL.invoices)
+      .where("isDeleted", "==", false)
+      .select("invoiceNo", "customer.id", "bookingId", "isDeleted")
+      .get(),
   ]);
 
-  let customers = customersSnap.docs.map(toCustomer);
-  if (term) {
-    customers = customers.filter((customer) =>
-      byPhone
-        ? (customer.phoneDigits ?? "").startsWith(term)
-        : (customer.searchName ?? "").startsWith(term),
-    );
-  }
-
-  const matchedCustomerIds = new Set(customers.map((customer) => customer.id));
+  const customers = customersSnap.docs.map(toCustomer);
   const invoiceNumbersByCustomer = new Map(customers.map((customer) => [customer.id, new Set<string>()]));
   const dateOfBirthByCustomer = new Map<string, { date: string; status: string }>();
   const customersByBooking = new Map<string, Set<string>>();
@@ -131,7 +93,7 @@ export async function listCustomersPage(rawQuery = "", cursor?: string | null): 
     const member = membership.data();
     const customerId = member.customerId;
     const bookingId = membership.ref.parent.parent?.id;
-    if (typeof customerId !== "string" || !bookingId || !matchedCustomerIds.has(customerId)) continue;
+    if (typeof customerId !== "string" || !bookingId || !invoiceNumbersByCustomer.has(customerId)) continue;
 
     if (typeof member.dateOfBirth === "string") {
       const existing = dateOfBirthByCustomer.get(customerId);
@@ -152,7 +114,7 @@ export async function listCustomersPage(rawQuery = "", cursor?: string | null): 
     if (data.isDeleted || typeof data.invoiceNo !== "string") continue;
 
     const directCustomerId = data.customer?.id;
-    if (typeof directCustomerId === "string" && matchedCustomerIds.has(directCustomerId)) {
+    if (typeof directCustomerId === "string" && invoiceNumbersByCustomer.has(directCustomerId)) {
       invoiceNumbersByCustomer.get(directCustomerId)?.add(data.invoiceNo);
     }
     const bookingId = data.bookingId;
@@ -176,12 +138,166 @@ export async function listCustomersPage(rawQuery = "", cursor?: string | null): 
   });
 
   enriched.sort(compareCustomersByInvoice);
+  return enriched;
+}
 
-  const items = enriched.slice(offset, offset + PAGE_SIZE);
+const getCachedSortedCustomers = unstable_cache(
+  fetchAllSortedCustomers,
+  ["customers-sorted-list-v1"],
+  { revalidate: 300, tags: ["customers", "invoices", "bookings"] },
+);
+
+async function enrichCustomersPage(customers: Customer[]): Promise<CustomerWithMeta[]> {
+  if (customers.length === 0) return [];
+  const customerIds = customers.map((customer) => customer.id);
+  const invoiceNumbersByCustomer = new Map(customers.map((customer) => [customer.id, new Set<string>()]));
+  const dateOfBirthByCustomer = new Map<string, { date: string; status: string }>();
+  const customersByBooking = new Map<string, Set<string>>();
+
+  for (let offset = 0; offset < customerIds.length; offset += 30) {
+    const idBatch = customerIds.slice(offset, offset + 30);
+    const [memberships, directInvoices] = await Promise.all([
+      adminDb
+        .collectionGroup("members")
+        .where("customerId", "in", idBatch)
+        .select("customerId", "dateOfBirth", "status")
+        .get(),
+      adminDb
+        .collection(COL.invoices)
+        .where("customer.id", "in", idBatch)
+        .select("invoiceNo", "customer.id", "isDeleted")
+        .get(),
+    ]);
+
+    for (const membership of memberships.docs) {
+      const member = membership.data();
+      const customerId = member.customerId;
+      const bookingId = membership.ref.parent.parent?.id;
+      if (typeof customerId !== "string" || !bookingId) continue;
+      if (typeof member.dateOfBirth === "string") {
+        const existing = dateOfBirthByCustomer.get(customerId);
+        if (!existing || (member.status === "active" && existing.status !== "active")) {
+          dateOfBirthByCustomer.set(customerId, {
+            date: member.dateOfBirth,
+            status: member.status,
+          });
+        }
+      }
+      const bookingCustomers = customersByBooking.get(bookingId) ?? new Set<string>();
+      bookingCustomers.add(customerId);
+      customersByBooking.set(bookingId, bookingCustomers);
+    }
+
+    for (const invoice of directInvoices.docs) {
+      const data = invoice.data();
+      if (data.isDeleted || typeof data.invoiceNo !== "string") continue;
+      const directCustomerId = data.customer?.id;
+      if (typeof directCustomerId === "string") {
+        invoiceNumbersByCustomer.get(directCustomerId)?.add(data.invoiceNo);
+      }
+    }
+  }
+
+  const bookingIds = Array.from(customersByBooking.keys());
+  for (let offset = 0; offset < bookingIds.length; offset += 30) {
+    const bookingIdBatch = bookingIds.slice(offset, offset + 30);
+    const bookingInvoices = await adminDb
+      .collection(COL.invoices)
+      .where("bookingId", "in", bookingIdBatch)
+      .select("invoiceNo", "bookingId", "isDeleted")
+      .get();
+    for (const invoice of bookingInvoices.docs) {
+      const data = invoice.data();
+      if (data.isDeleted || typeof data.invoiceNo !== "string") continue;
+      const bookingId = data.bookingId;
+      if (typeof bookingId === "string") {
+        for (const customerId of customersByBooking.get(bookingId) ?? []) {
+          invoiceNumbersByCustomer.get(customerId)?.add(data.invoiceNo);
+        }
+      }
+    }
+  }
+
+  return customers.map((customer) => {
+    const invoices = new Set(invoiceNumbersByCustomer.get(customer.id) ?? []);
+    if (customer.sourceInvoiceNo?.trim()) {
+      invoices.add(customer.sourceInvoiceNo.trim());
+    }
+    return {
+      ...customer,
+      invoiceNumbers: Array.from(invoices).sort(compareInvoiceNumbers),
+      dateOfBirth: dateOfBirthByCustomer.get(customer.id)?.date ?? customer.dateOfBirth ?? null,
+    };
+  });
+}
+
+/**
+ * Returns customers sorted by associated invoice number (ascending, structured numeric order),
+ * using Firestore cursor-based pagination on `primaryInvoiceSortKey` (or `searchName`/`phoneDigits` when searching).
+ * Falls back to cached in-memory sort only if the Firestore composite index is not yet deployed.
+ */
+export async function listCustomersPage(rawQuery = "", cursor?: string | null): Promise<CustomersPage> {
+  const q = rawQuery.trim().toLowerCase();
+  const digits = q.replace(/[\s+-]/g, "");
+  const byPhone = /^\d{3,}$/.test(digits);
+  const term = byPhone ? digits : q;
+  const orderField = term ? (byPhone ? "phoneDigits" : "searchName") : "primaryInvoiceSortKey";
+
+  // Legacy numeric offset cursor fallback (used only when index is missing)
+  const isLegacyOffsetCursor = Boolean(cursor && /^\d+$/.test(cursor));
+  if (!isLegacyOffsetCursor) {
+    try {
+      let query: FirebaseFirestore.Query = adminDb
+        .collection(COL.customers)
+        .where("isDeleted", "==", false)
+        .orderBy(orderField)
+        .orderBy(FieldPath.documentId());
+
+      if (term) {
+        query = query.where(orderField, ">=", term).where(orderField, "<", term + "\uf8ff");
+      }
+      if (cursor) {
+        const sep = cursor.lastIndexOf("|");
+        if (sep > 0) {
+          query = query.startAfter(cursor.slice(0, sep), cursor.slice(sep + 1));
+        }
+      }
+
+      const snap = await query.limit(PAGE_SIZE + 1).get();
+      const docs = snap.docs.slice(0, PAGE_SIZE);
+      const hasMore = snap.docs.length > PAGE_SIZE;
+      const last = docs[docs.length - 1];
+      const customers = docs.map(toCustomer);
+      const items = await enrichCustomersPage(customers);
+      if (term) {
+        items.sort(compareCustomersByInvoice);
+      }
+
+      return {
+        items,
+        nextCursor: hasMore && last ? `${String(last.get(orderField) ?? "")}|${last.id}` : null,
+      };
+    } catch (error) {
+      if (!isMissingIndexError(error)) throw error;
+    }
+  }
+
+  // Fallback path if composite index is not yet deployed
+  const offset = cursor ? Math.max(0, Number.parseInt(cursor, 10) || 0) : 0;
+  const allCustomers = await getCachedSortedCustomers();
+  const filtered = term
+    ? allCustomers.filter((customer) =>
+        byPhone
+          ? (customer.phoneDigits ?? "").startsWith(term)
+          : (customer.searchName ?? "").startsWith(term),
+      )
+    : allCustomers;
+
+  const items = filtered.slice(offset, offset + PAGE_SIZE);
   const nextOffset = offset + items.length;
   return {
     items,
-    nextCursor: nextOffset < enriched.length ? String(nextOffset) : null,
+    nextCursor: nextOffset < filtered.length ? String(nextOffset) : null,
   };
 }
 

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { FieldValue } from "firebase-admin/firestore";
 import { z } from "zod";
 import { requireModule } from "@/lib/auth/session";
@@ -91,6 +91,7 @@ export async function saveEmployeeSalaryConfig(raw: unknown): Promise<Result> {
   );
   await batch.commit();
 
+  revalidateTag("payslips", "max");
   revalidatePath("/payslips");
   return { ok: true, id: d.employeeId };
 }
@@ -171,6 +172,7 @@ export async function createPayslip(raw: unknown): Promise<Result> {
     );
   });
 
+  revalidateTag("payslips", "max");
   revalidatePath("/payslips");
   return { ok: true, id: payslipRef.id };
 }
@@ -241,6 +243,7 @@ export async function updatePayslip(id: string, raw: unknown): Promise<Result> {
   );
   await batch.commit();
 
+  revalidateTag("payslips", "max");
   revalidatePath("/payslips");
   revalidatePath(`/payslips/${id}/edit`);
   return { ok: true, id };
@@ -265,6 +268,7 @@ export async function updatePayslipStatus(
   );
   await batch.commit();
 
+  revalidateTag("payslips", "max");
   revalidatePath("/payslips");
   return { ok: true, id };
 }
@@ -287,7 +291,8 @@ export async function deletePayslip(id: string): Promise<Result> {
     );
     await batch.commit();
 
-    revalidatePath("/payslips");
+    revalidateTag("payslips", "max");
+  revalidatePath("/payslips");
     return { ok: true, id };
   } catch (error) {
     console.error("[deletePayslip]", error);

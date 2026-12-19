@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
@@ -11,6 +11,10 @@ import { buildMoneyEntry } from "@/lib/finance/fx";
 import { percentToBps, toMinor } from "@/lib/finance/currency";
 import { todayIST } from "@/lib/format";
 import { COL, auditEntry, createMeta, isValidDocId, serializeDoc, updateMeta } from "@/lib/firestore/helpers";
+import {
+  recomputeBookingCustomerSortKeys,
+  recomputeCustomerSortKeys,
+} from "@/lib/data/customer-sort-key";
 import {
   GLOBAL_INVOICE_COUNTER_ID,
   formatInvoiceNumber,
@@ -232,10 +236,15 @@ export async function createInvoice(input: unknown): Promise<Result> {
       );
       return candidate;
     });
+    if (data.bookingId) {
+      await recomputeBookingCustomerSortKeys(data.bookingId);
+      revalidateTag("customers", "max");
+    }
     revalidatePath("/invoices");
     revalidatePath("/invoices/new");
     revalidatePath("/finance");
-    revalidatePath("/");
+    revalidateTag("invoices", "max");
+  revalidatePath("/");
     return { ok: true, id: invoiceRef.id, invoiceNo };
   } catch (error) {
     if (error instanceof Error && error.message === "An invoice with this number already exists") {
@@ -317,10 +326,15 @@ export async function createStrangerInvoice(input: unknown, sessionId: string): 
     const savedSnap = await invoiceRef.get();
     const savedInvoice = savedSnap.exists ? serializeDoc<Invoice>(savedSnap) : undefined;
 
+    if (data.bookingId) {
+      await recomputeBookingCustomerSortKeys(data.bookingId);
+      revalidateTag("customers", "max");
+    }
     revalidatePath("/invoices");
     revalidatePath("/invoices/strangers");
     revalidatePath("/finance");
-    revalidatePath("/");
+    revalidateTag("invoices", "max");
+  revalidatePath("/");
     return { ok: true, id: invoiceRef.id, invoiceNo, invoice: savedInvoice };
   } catch (error) {
     if (error instanceof Error && error.message.includes("Stranger session")) {
@@ -531,9 +545,20 @@ export async function updateInvoice(id: string, input: unknown): Promise<Result>
   const updatedSnap = await ref.get();
   const updatedInvoice = updatedSnap.exists ? serializeDoc<Invoice>(updatedSnap) : undefined;
 
+  if (old.bookingId) await recomputeBookingCustomerSortKeys(old.bookingId);
+  if (invoice.bookingId && invoice.bookingId !== old.bookingId) {
+    await recomputeBookingCustomerSortKeys(invoice.bookingId);
+  }
+  const directIds = [old.customer?.id, invoice.customer?.id].filter((cid): cid is string => Boolean(cid));
+  if (directIds.length > 0) await recomputeCustomerSortKeys(directIds);
+  if (old.bookingId || invoice.bookingId || directIds.length > 0) {
+    revalidateTag("customers", "max");
+  }
+
   revalidatePath("/invoices");
   revalidatePath("/invoices/strangers");
   revalidatePath("/finance");
+  revalidateTag("invoices", "max");
   revalidatePath("/");
   revalidatePath(`/invoices/${id}`);
   revalidatePath(`/invoices/${id}/edit`);
@@ -656,11 +681,21 @@ export async function deleteInvoice(id: string): Promise<Result> {
       .filter((p): p is string => typeof p === "string" && p.startsWith("invoice-documents/"));
     await deleteInvoiceStorageObjects(attachmentPaths, "deleteInvoice");
 
+    if (deletedInvoice.bookingId) {
+      await recomputeBookingCustomerSortKeys(deletedInvoice.bookingId);
+    }
+    if (deletedInvoice.customer?.id) {
+      await recomputeCustomerSortKeys([deletedInvoice.customer.id]);
+    }
+    if (deletedInvoice.bookingId || deletedInvoice.customer?.id) {
+      revalidateTag("customers", "max");
+    }
     revalidatePath("/invoices");
     revalidatePath("/invoices/new");
     revalidatePath("/invoices/strangers");
     revalidatePath("/finance");
-    revalidatePath("/");
+    revalidateTag("invoices", "max");
+  revalidatePath("/");
     revalidatePath(`/invoices/${id}`);
     return { ok: true, id };
   } catch (error) {

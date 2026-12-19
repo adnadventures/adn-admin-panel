@@ -1,5 +1,5 @@
 "use server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireUser } from "@/lib/auth/session";
@@ -28,6 +28,11 @@ export async function saveSettings(input: unknown) {
     after: parsed.data,
   });
 
+  const g = globalThis as unknown as Record<string, unknown>;
+  delete g.__adnQuotaBudgetsCache;
+
+  revalidateTag("settings", "max");
   revalidatePath("/settings");
+  revalidatePath("/audit-log");
   return { ok: true as const };
 }

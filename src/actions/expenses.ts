@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
 import { buildMoneyEntry } from "@/lib/finance/fx";
@@ -180,6 +180,7 @@ export async function createExpense(formData: FormData): Promise<Result> {
 
   revalidatePath("/finance");
   revalidatePath("/company-expenses");
+  revalidateTag("expenses", "max");
   revalidatePath("/");
   if (input.bookingId) revalidatePath(`/bookings/${input.bookingId}`);
   return { ok: true, id: expenseRef.id };
@@ -210,7 +211,8 @@ export async function deleteExpense(id: string): Promise<Result> {
 
     revalidatePath("/finance");
     revalidatePath("/company-expenses");
-    revalidatePath("/");
+    revalidateTag("expenses", "max");
+  revalidatePath("/");
     if (expense.bookingId) revalidatePath(`/bookings/${expense.bookingId}`);
     return { ok: true, id };
   } catch (error) {

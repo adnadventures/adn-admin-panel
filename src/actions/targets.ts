@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { requireUser } from "@/lib/auth/session";
+import {
+  claimTargetCompletion,
+  clearTargetCompletion,
+  listTargetsWithProgress,
+} from "@/lib/data/targets";
 import { toMinor } from "@/lib/finance/currency";
 import { getTargetDateRange } from "@/lib/targets-period";
 import { COL, auditEntry, createMeta, isValidDocId, updateMeta } from "@/lib/firestore/helpers";
@@ -263,5 +268,23 @@ export async function deleteTarget(id: string): Promise<Result> {
   } catch (error) {
     console.error("[deleteTarget]", error);
     return { ok: false, error: "Could not delete target. Please try again." };
+  }
+}
+
+export async function syncTargetCompletions(): Promise<void> {
+  const user = await requireUser(["admin", "manager", "employee"]);
+  const targets = await listTargetsWithProgress(
+    user.role === "employee" ? { employeeId: user.uid } : undefined,
+  );
+  const ops: Promise<unknown>[] = [];
+  for (const t of targets) {
+    if (t.displayStatus === "completed" && t.status === "active" && !t.completionNotifiedAt) {
+      ops.push(claimTargetCompletion(t));
+    } else if (t.actualValue !== null && t.displayStatus !== "completed" && t.completionNotifiedAt) {
+      ops.push(clearTargetCompletion(t));
+    }
+  }
+  if (ops.length > 0) {
+    await Promise.all(ops);
   }
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { unstable_cache } from "next/cache";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
@@ -48,24 +49,34 @@ function compareInvoicesDesc(a: Invoice, b: Invoice): number {
   return b.id.localeCompare(a.id);
 }
 
-export async function listInvoices(): Promise<Invoice[]> {
-  const snapshot = await adminDb.collection(COL.invoices)
-    .where("isDeleted", "==", false)
-    .get();
-  return snapshot.docs.map(read).sort(compareInvoicesDesc);
-}
+export const listInvoices = unstable_cache(
+  async (): Promise<Invoice[]> => {
+    const snapshot = await adminDb.collection(COL.invoices)
+      .where("isDeleted", "==", false)
+      .get();
+    return snapshot.docs.map(read).sort(compareInvoicesDesc);
+  },
+  ["invoices-list-v1"],
+  { revalidate: 60, tags: ["invoices"] },
+);
 
 /**
  * Lightweight projection used only for dashboard financial aggregation.
  * Fetches only the fields needed for revenue/pending-collection calculations.
  */
-export async function listInvoicesForDashboard(): Promise<Pick<Invoice, "id" | "status" | "currency" | "amountPaid" | "remainingBalance" | "issueDate">> {
-  const snapshot = await adminDb.collection(COL.invoices)
-    .where("isDeleted", "==", false)
-    .select("status", "currency", "amountPaid", "remainingBalance", "issueDate")
-    .get();
-  return snapshot.docs.map((d) => serializeDoc<Invoice>(d)) as unknown as Promise<Pick<Invoice, "id" | "status" | "currency" | "amountPaid" | "remainingBalance" | "issueDate">>;
-}
+export const listInvoicesForDashboard = unstable_cache(
+  async (): Promise<
+    Array<Pick<Invoice, "id" | "status" | "currency" | "amountPaid" | "remainingBalance" | "issueDate">>
+  > => {
+    const snapshot = await adminDb.collection(COL.invoices)
+      .where("isDeleted", "==", false)
+      .select("status", "currency", "amountPaid", "remainingBalance", "issueDate")
+      .get();
+    return snapshot.docs.map((d) => serializeDoc<Invoice>(d));
+  },
+  ["dashboard-invoices-v1"],
+  { revalidate: 60, tags: ["invoices"] },
+);
 
 export async function getInvoice(id: string): Promise<Invoice | null> {
   const snapshot = await adminDb.collection(COL.invoices).doc(id).get();

@@ -1,7 +1,7 @@
 "use server";
 import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
@@ -10,6 +10,7 @@ import { toMinor } from "@/lib/finance/currency";
 import {
   COL, auditEntry, createMeta, toSearchName, updateMeta,
 } from "@/lib/firestore/helpers";
+import { recomputeCustomerSortKeys } from "@/lib/data/customer-sort-key";
 import { memberInputSchema, type MemberInput } from "@/lib/validators/booking";
 import { createInvoiceStorageConfig } from "@/lib/r2/invoice-storage";
 import type { AgeCategory, BookingStatus, PerCategory } from "@/types/models";
@@ -181,13 +182,16 @@ export async function addMember(bookingId: string, input: unknown, force = false
           memberId: mRef.id, customerId: cRef.id, name, category: d.category, price,
         }),
       );
-      return mRef.id;
+      return { memberId: mRef.id, customerId: cRef.id };
     });
+    await recomputeCustomerSortKeys([memberId.customerId]);
     revalidatePath("/bookings");
     revalidatePath(`/bookings/${bookingId}`);
     revalidatePath("/customers");
-    revalidatePath("/");
-    return { ok: true, memberId };
+    revalidateTag("bookings", "max");
+  revalidateTag("customers", "max");
+  revalidatePath("/");
+    return { ok: true, memberId: memberId.memberId };
   } catch (e) {
     return fail(e);
   }
@@ -336,7 +340,9 @@ export async function updateMember(bookingId: string, memberId: string, input: u
     });
     revalidatePath("/bookings");
     revalidatePath(`/bookings/${bookingId}`);
-    revalidatePath("/");
+    revalidateTag("bookings", "max");
+  revalidateTag("customers", "max");
+  revalidatePath("/");
     return { ok: true };
   } catch (e) {
     return fail(e);
@@ -348,7 +354,7 @@ export async function cancelMember(bookingId: string, memberId: string): Promise
   const user = await requireModuleEditor("bookings", ["admin", "manager"]);
 
   try {
-    await adminDb.runTransaction(async (tx) => {
+    const cancelledCustomerId = await adminDb.runTransaction(async (tx) => {
       const bRef = bookingDoc(bookingId);
       const mRef = bRef.collection("members").doc(memberId);
       const [bSnap, mSnap] = await Promise.all([tx.get(bRef), tx.get(mRef)]);
@@ -368,10 +374,17 @@ export async function cancelMember(bookingId: string, memberId: string): Promise
         adminDb.collection(COL.auditLogs).doc(),
         auditEntry(user, "member.cancel", "booking", bookingId, { memberId, name: m.name, price: m.price }),
       );
+      const rawCustomerId = mSnap.data()?.customerId;
+      return typeof rawCustomerId === "string" ? rawCustomerId : null;
     });
+    if (cancelledCustomerId) {
+      await recomputeCustomerSortKeys([cancelledCustomerId]);
+    }
     revalidatePath("/bookings");
     revalidatePath(`/bookings/${bookingId}`);
-    revalidatePath("/");
+    revalidateTag("bookings", "max");
+  revalidateTag("customers", "max");
+  revalidatePath("/");
     return { ok: true };
   } catch (e) {
     return fail(e);

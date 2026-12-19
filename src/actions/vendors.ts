@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { getCurrentUser, requireModule, requireModuleEditor } from "@/lib/auth/session";
 import {
@@ -318,6 +318,7 @@ export async function createVendor(input: unknown): Promise<Result> {
   await batch.commit();
   await ensureDestinationPersisted(docData.destination);
 
+  revalidateTag("vendors", "max");
   revalidatePath("/vendors");
   revalidatePath("/");
   return { ok: true, id: ref.id };
@@ -373,6 +374,7 @@ export async function updateVendor(
   await batch.commit();
   await ensureDestinationPersisted(docData.destination);
 
+  revalidateTag("vendors", "max");
   revalidatePath("/vendors");
   revalidatePath(`/vendors/${id}`);
   revalidatePath(`/vendors/${id}/edit`);
@@ -440,6 +442,7 @@ export async function setVendorStatus(
 
   await batch.commit();
 
+  revalidateTag("vendors", "max");
   revalidatePath("/vendors");
   revalidatePath(`/vendors/${id}`);
   return { ok: true };

@@ -26,6 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Targets", href: "/targets", roles: [...MGMT, "employee"], module: "targets" },
   { label: "Employee Performance", href: "/employee-performance", roles: [...MGMT, "employee"], module: "employee-performance" },
   { label: "Payslips", href: "/payslips", roles: [...MGMT, "employee"], module: "payslips" },
+  { label: "Audit Log", href: "/audit-log", roles: ["admin"], module: null },
   { label: "Settings", href: "/settings", roles: ["admin"], module: null },
 ];
 

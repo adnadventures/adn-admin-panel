@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
 import type { Vendor, VendorImage, VendorType } from "@/types/models";
@@ -82,55 +83,56 @@ export async function getVendor(id: string): Promise<Vendor | null> {
   return read(snap);
 }
 
-export async function listVendors(filters?: {
-  type?: VendorType | "all";
-  status?: string;
-}): Promise<Vendor[]> {
-  let query: FirebaseFirestore.Query = adminDb
-    .collection(COL.vendors)
-    .where("isDeleted", "==", false);
+export const listVendors = unstable_cache(
+  async (filters?: {
+    type?: VendorType | "all";
+    status?: string;
+  }): Promise<Vendor[]> => {
+    let query: FirebaseFirestore.Query = adminDb
+      .collection(COL.vendors)
+      .where("isDeleted", "==", false);
 
-  if (filters?.type && filters.type !== "all") {
-    query = query.where("type", "==", filters.type);
-  }
-  if (filters?.status && filters.status !== "all") {
-    query = query.where("status", "==", filters.status);
-  }
+    if (filters?.type && filters.type !== "all") {
+      query = query.where("type", "==", filters.type);
+    }
+    if (filters?.status && filters.status !== "all") {
+      query = query.where("status", "==", filters.status);
+    }
 
-  const snap = await query.get();
-  return snap.docs
-    .map(read)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
+    const snap = await query.get();
+    return snap.docs
+      .map(read)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+  ["vendors-list-v1"],
+  { revalidate: 60, tags: ["vendors"] },
+);
 
-export async function listActiveVendors(type?: VendorType): Promise<Vendor[]> {
-  let query: FirebaseFirestore.Query = adminDb
-    .collection(COL.vendors)
-    .where("isDeleted", "==", false)
-    .where("status", "==", "active");
+export const listActiveVendors = unstable_cache(
+  async (type?: VendorType): Promise<Vendor[]> => {
+    let query: FirebaseFirestore.Query = adminDb
+      .collection(COL.vendors)
+      .where("isDeleted", "==", false)
+      .where("status", "==", "active");
 
-  if (type) {
-    query = query.where("type", "==", type);
-  }
+    if (type) {
+      query = query.where("type", "==", type);
+    }
 
-  const snap = await query.get();
-  return snap.docs.map(read).sort((a, b) => a.name.localeCompare(b.name));
-}
+    const snap = await query.get();
+    return snap.docs.map(read).sort((a, b) => a.name.localeCompare(b.name));
+  },
+  ["vendors-active-v1"],
+  { revalidate: 60, tags: ["vendors"] },
+);
 
-export async function getVendorStats(): Promise<{
+export function computeVendorStats(vendors: Vendor[]): {
   total: number;
   travels: number;
   hotel: number;
   totalBuses: number;
   totalRooms: number;
-}> {
-  const snap = await adminDb
-    .collection(COL.vendors)
-    .where("isDeleted", "==", false)
-    .get();
-
-  const vendors = snap.docs.map(read);
-
+} {
   let travels = 0;
   let hotel = 0;
   let totalBuses = 0;
@@ -153,4 +155,24 @@ export async function getVendorStats(): Promise<{
     totalBuses,
     totalRooms,
   };
+}
+
+export async function getVendorStats(preloadedVendors?: Vendor[]): Promise<{
+  total: number;
+  travels: number;
+  hotel: number;
+  totalBuses: number;
+  totalRooms: number;
+}> {
+  if (preloadedVendors) {
+    return computeVendorStats(preloadedVendors);
+  }
+  const snap = await adminDb
+    .collection(COL.vendors)
+    .where("isDeleted", "==", false)
+    .select("type", "travelsDetails.buses", "hotelDetails.totalRooms")
+    .get();
+
+  const vendors = snap.docs.map(read);
+  return computeVendorStats(vendors);
 }

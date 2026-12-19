@@ -6,7 +6,7 @@ import { runWithQuotaFallback } from "@/lib/firestore-quota";
 import { getCurrentUser, requireModule } from "@/lib/auth/session";
 import { listBookingsForDashboard } from "@/lib/data/bookings";
 import { listExpensesForDashboard } from "@/lib/data/expenses";
-import { listInvoices } from "@/lib/data/invoices";
+import { listInvoicesForDashboard } from "@/lib/data/invoices";
 import { listPackagesForDashboard } from "@/lib/data/packages";
 import type { CurrencyCode } from "@/lib/finance/currency";
 import { convertMoneyEntryAmount } from "@/lib/finance/fx";
@@ -40,20 +40,26 @@ export default async function DashboardPage() {
   const months = lastSixMonths(today);
   const monthKeys = new Set(months.map(({ key }) => key));
   const canViewFinancials = user.role === "admin" || user.role === "manager";
-  const loaded = await runWithQuotaFallback(() =>
-    Promise.all([
+  const loaded = await runWithQuotaFallback(async () => {
+    const [bookings, packages, expenses, invoices, settings] = await Promise.all([
       listBookingsForDashboard(),
       listPackagesForDashboard(),
       canViewFinancials ? listExpensesForDashboard() : Promise.resolve([]),
-      canViewFinancials ? listInvoices() : Promise.resolve([]),
+      canViewFinancials ? listInvoicesForDashboard() : Promise.resolve([]),
       canViewFinancials ? getSettings() : Promise.resolve(null),
-      canViewFinancials
-        ? listTargetsWithProgress()
-        : user.role === "employee"
-          ? listTargetsWithProgress({ employeeId: user.uid })
-          : Promise.resolve([]),
-    ]),
-  );
+    ]);
+    const targets = canViewFinancials
+      ? await listTargetsWithProgress({
+          sharedData: { bookings, packages, expenses, settings },
+        })
+      : user.role === "employee"
+        ? await listTargetsWithProgress({
+            employeeId: user.uid,
+            sharedData: { bookings, packages },
+          })
+        : [];
+    return [bookings, packages, expenses, invoices, settings, targets] as const;
+  });
   if (!loaded.ok) return <FirestoreQuotaFallback />;
   const [bookings, packages, expenses, invoices, settings, targets] = loaded.data;  const packageById = new Map(packages.map((pkg) => [pkg.id, pkg]));
   const expensesByBooking = new Map<string, typeof expenses>();

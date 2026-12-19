@@ -4,7 +4,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/shared/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireModule } from "@/lib/auth/session";
-import { getVendorStats, listVendors } from "@/lib/data/vendors";
+import { computeVendorStats, listVendors } from "@/lib/data/vendors";
 import { canManageAssignedModules } from "@/types/roles";
 import { VendorsView } from "./vendors-view";
 
@@ -12,11 +12,10 @@ export default async function VendorsPage() {
   const user = await requireModule("vendors");
   const canManage = canManageAssignedModules(user);
 
-  const loaded = await runWithQuotaFallback(() =>
-    Promise.all([listVendors(), getVendorStats()]),
-  );
+  const loaded = await runWithQuotaFallback(() => listVendors());
   if (!loaded.ok) return <FirestoreQuotaFallback />;
-  const [vendors, stats] = loaded.data;
+  const vendors = loaded.data;
+  const stats = computeVendorStats(vendors);
 
   return (
     <div className="space-y-6">

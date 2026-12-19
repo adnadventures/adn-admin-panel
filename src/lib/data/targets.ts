@@ -11,7 +11,15 @@ import type {
   Target,
   TargetMetric,
   TargetProgress,
+  TravelPackage,
 } from "@/types/models";
+
+export type SharedTargetData = {
+  bookings?: Booking[];
+  packages?: Pick<TravelPackage, "id" | "cost">[];
+  expenses?: FinanceExpense[];
+  settings?: Awaited<ReturnType<typeof getSettings>> | null;
+};
 
 type RangeGroup = {
   startDate: string;
@@ -29,10 +37,13 @@ function hasMetric(targets: Target[], ...metrics: TargetMetric[]) {
   return targets.some((target) => metrics.includes(target.metric));
 }
 
-async function queryRange(group: RangeGroup) {
+async function queryRange(group: RangeGroup, sharedData?: SharedTargetData) {
   const needsTravelBookings = hasMetric(group.targets, "revenue", "profit", "travelers");
   const needsCreatedBookings = hasMetric(group.targets, "bookings", "completed_bookings");
-  const bookingsPromise = needsTravelBookings
+  const needsProfit = hasMetric(group.targets, "profit");
+
+  const useSharedTravelBookings = needsTravelBookings && Boolean(sharedData?.bookings);
+  const bookingsPromise = needsTravelBookings && !useSharedTravelBookings
     ? adminDb.collection(COL.bookings)
       .where("travelStart", ">=", group.startDate)
       .where("travelStart", "<=", group.endDate)
@@ -53,7 +64,8 @@ async function queryRange(group: RangeGroup) {
       .select("isDeleted", "createdBy")
       .get()
     : Promise.resolve(null);
-  const companyExpensesPromise = hasMetric(group.targets, "profit")
+  const useSharedExpenses = needsProfit && Boolean(sharedData?.expenses);
+  const companyExpensesPromise = needsProfit && !useSharedExpenses
     ? adminDb.collection(COL.transactions)
       .where("date", ">=", group.startDate)
       .where("date", "<=", group.endDate)
@@ -67,62 +79,100 @@ async function queryRange(group: RangeGroup) {
     customerPromise,
     companyExpensesPromise,
   ]);
-  const bookings = (bookingsSnapshot?.docs ?? [])
-    .map((doc) => serializeDoc<Booking>(doc))
-    .filter((booking) => booking.isDeleted === false && booking.status !== "cancelled");
+  const bookings = useSharedTravelBookings
+    ? (sharedData!.bookings ?? []).filter(
+        (booking) =>
+          booking.isDeleted === false &&
+          booking.status !== "cancelled" &&
+          booking.travelStart >= group.startDate &&
+          booking.travelStart <= group.endDate,
+      )
+    : (bookingsSnapshot?.docs ?? [])
+        .map((doc) => serializeDoc<Booking>(doc))
+        .filter((booking) => booking.isDeleted === false && booking.status !== "cancelled");
   const createdBookings = (createdBookingsSnapshot?.docs ?? [])
     .map((doc) => serializeDoc<Pick<Booking, "id" | "isDeleted" | "status" | "createdBy">>(doc))
     .filter((booking) => booking.isDeleted === false && booking.status !== "cancelled");
   const bookingExpenses = new Map<string, FinanceExpense[]>();
 
-  if (hasMetric(group.targets, "profit") && bookings.length > 0) {
-    const bookingIds = Array.from(new Set(bookings.map((booking) => booking.id)));
-    const expenseSnapshots = await Promise.all(
-      Array.from({ length: Math.ceil(bookingIds.length / 30) }, (_, index) =>
-        adminDb.collection(COL.transactions)
-          .where("bookingId", "in", bookingIds.slice(index * 30, (index + 1) * 30))
-          .where("isDeleted", "==", false)
-          .where("type", "==", "expense")
-          .select("bookingId", "money")
-          .get(),
-      ),
-    );
-    for (const snapshot of expenseSnapshots) {
-      for (const doc of snapshot.docs) {
-        const expense = serializeDoc<FinanceExpense>(doc);
-        const linked = bookingExpenses.get(expense.bookingId!) ?? [];
+  if (needsProfit && bookings.length > 0) {
+    const bookingIdSet = new Set(bookings.map((booking) => booking.id));
+    if (useSharedExpenses) {
+      for (const expense of sharedData!.expenses ?? []) {
+        if (!expense.bookingId || !bookingIdSet.has(expense.bookingId)) continue;
+        const linked = bookingExpenses.get(expense.bookingId) ?? [];
         linked.push(expense);
-        bookingExpenses.set(expense.bookingId!, linked);
+        bookingExpenses.set(expense.bookingId, linked);
+      }
+    } else {
+      const bookingIds = Array.from(bookingIdSet);
+      const expenseSnapshots = await Promise.all(
+        Array.from({ length: Math.ceil(bookingIds.length / 30) }, (_, index) =>
+          adminDb.collection(COL.transactions)
+            .where("bookingId", "in", bookingIds.slice(index * 30, (index + 1) * 30))
+            .where("isDeleted", "==", false)
+            .where("type", "==", "expense")
+            .select("bookingId", "money")
+            .get(),
+        ),
+      );
+      for (const snapshot of expenseSnapshots) {
+        for (const doc of snapshot.docs) {
+          const expense = serializeDoc<FinanceExpense>(doc);
+          const linked = bookingExpenses.get(expense.bookingId!) ?? [];
+          linked.push(expense);
+          bookingExpenses.set(expense.bookingId!, linked);
+        }
       }
     }
   }
 
   const packagesById = new Map<string, { cost?: FinanceExpense["money"] | null; isDeleted: boolean }>();
   const packageIds = Array.from(new Set(bookings.map((booking) => booking.packageId)));
-  if (hasMetric(group.targets, "profit") && packageIds.length > 0) {
-    const packageSnapshots = await Promise.all(
-      Array.from({ length: Math.ceil(packageIds.length / 30) }, (_, index) =>
-        adminDb.collection(COL.packages)
-          .where(FieldPath.documentId(), "in", packageIds.slice(index * 30, (index + 1) * 30))
-          .select("cost", "isDeleted")
-          .get(),
-      ),
-    );
-    for (const snapshot of packageSnapshots) {
-      for (const doc of snapshot.docs) {
-        const data = doc.data();
-        packagesById.set(doc.id, {
-          cost: data.cost ?? null,
-          isDeleted: data.isDeleted !== false,
-        });
+  if (needsProfit && packageIds.length > 0) {
+    if (sharedData?.packages) {
+      const sharedPkgMap = new Map(sharedData.packages.map((p) => [p.id, p]));
+      for (const pkgId of packageIds) {
+        const pkg = sharedPkgMap.get(pkgId);
+        if (pkg) {
+          packagesById.set(pkgId, { cost: pkg.cost ?? null, isDeleted: false });
+        }
+      }
+    } else {
+      const packageSnapshots = await Promise.all(
+        Array.from({ length: Math.ceil(packageIds.length / 30) }, (_, index) =>
+          adminDb.collection(COL.packages)
+            .where(FieldPath.documentId(), "in", packageIds.slice(index * 30, (index + 1) * 30))
+            .select("cost", "isDeleted")
+            .get(),
+        ),
+      );
+      for (const snapshot of packageSnapshots) {
+        for (const doc of snapshot.docs) {
+          const data = doc.data();
+          packagesById.set(doc.id, {
+            cost: data.cost ?? null,
+            isDeleted: data.isDeleted !== false,
+          });
+        }
       }
     }
   }
 
-  const settings = hasMetric(group.targets, "profit") ? await getSettings() : null;
-  const companyExpenses = (expensesSnapshot?.docs ?? [])
-    .filter((doc) => doc.data().isDeleted === false && doc.data().type === "expense" && !doc.data().bookingId)
-    .map((doc) => serializeDoc<FinanceExpense>(doc));
+  const settings = needsProfit
+    ? (sharedData?.settings !== undefined ? sharedData.settings : await getSettings())
+    : null;
+  const companyExpenses = useSharedExpenses
+    ? (sharedData!.expenses ?? []).filter(
+        (expense) =>
+          expense.isDeleted === false &&
+          !expense.bookingId &&
+          expense.date >= group.startDate &&
+          expense.date <= group.endDate,
+      )
+    : (expensesSnapshot?.docs ?? [])
+        .filter((doc) => doc.data().isDeleted === false && doc.data().type === "expense" && !doc.data().bookingId)
+        .map((doc) => serializeDoc<FinanceExpense>(doc));
   const customerCount = customersSnapshot?.docs.filter((doc) => doc.data().isDeleted === false).length ?? null;
   const customersByCreator = new Map<string, number>();
   for (const doc of customersSnapshot?.docs ?? []) {
@@ -213,7 +263,7 @@ function actualFor(target: Target, data: Awaited<ReturnType<typeof queryRange>>)
   }
 }
 
-async function claimCompletion(target: Target): Promise<string | null> {
+export async function claimTargetCompletion(target: Target): Promise<string | null> {
   const ref = adminDb.collection(COL.targets).doc(target.id);
   const completedAt = Timestamp.now();
   return adminDb.runTransaction(async (transaction) => {
@@ -239,7 +289,7 @@ async function claimCompletion(target: Target): Promise<string | null> {
   });
 }
 
-async function clearCompletion(target: Target) {
+export async function clearTargetCompletion(target: Target) {
   const ref = adminDb.collection(COL.targets).doc(target.id);
   const expectedNotifiedAt = target.completionNotifiedAt
     ? Date.parse(target.completionNotifiedAt)
@@ -273,6 +323,7 @@ async function clearCompletion(target: Target) {
 
 export async function listTargetsWithProgress(options?: {
   employeeId?: string;
+  sharedData?: SharedTargetData;
 }): Promise<TargetProgress[]> {
   let query: FirebaseFirestore.Query = adminDb.collection(COL.targets)
     .where("isDeleted", "==", false);
@@ -297,25 +348,21 @@ export async function listTargetsWithProgress(options?: {
   }
 
   const results = await Promise.all(
-    Array.from(groups.entries()).map(async ([key, group]) => [key, await queryRange(group)] as const),
+    Array.from(groups.entries()).map(
+      async ([key, group]) => [key, await queryRange(group, options?.sharedData)] as const,
+    ),
   );
   const dataByRange = new Map(results);
   const today = todayIST();
 
-  return Promise.all(targets.map(async (target) => {
+  return targets.map((target) => {
     const data = dataByRange.get(`${target.startDate}:${target.endDate}`)!;
     const actualValue = actualFor(target, data);
     const progressPercent = actualValue === null
       ? null
       : (actualValue / target.targetValue) * 100;
     const isComplete = progressPercent !== null && progressPercent >= 100;
-    const completionTime = isComplete && target.status === "active"
-      ? await claimCompletion(target)
-      : null;
-    const completionCleared = actualValue !== null && !isComplete
-      ? await clearCompletion(target)
-      : false;
-    const celebration = completionTime !== null;
+    const needsClaim = isComplete && target.status === "active" && !target.completionNotifiedAt;
     const displayStatus = target.status === "paused"
       ? "paused"
       : isComplete
@@ -330,11 +377,7 @@ export async function listTargetsWithProgress(options?: {
       remainingValue: actualValue === null ? null : Math.max(0, target.targetValue - actualValue),
       progressPercent,
       displayStatus,
-      celebration,
-      ...(completionTime
-        ? { completedAt: completionTime, completionNotifiedAt: completionTime }
-        : {}),
-      ...(completionCleared ? { completedAt: null, completionNotifiedAt: null } : {}),
+      celebration: needsClaim,
     };
-  }));
+  });
 }

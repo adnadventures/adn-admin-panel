@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
 import type { BrochureData } from "@/lib/package-builder/brochure-defaults";
@@ -46,17 +47,21 @@ async function rehydrateAssets(
   return value;
 }
 
-export async function listBrochurePackages(): Promise<BrochurePackageSummary[]> {
-  const snap = await adminDb
-    .collection(COL.brochurePackages)
-    .where("isDeleted", "==", false)
-    .select("name", "destination", "duration", "basePrice", "createdAt", "updatedAt", "createdBy", "updatedBy", "isDeleted")
-    .get();
+export const listBrochurePackages = unstable_cache(
+  async (): Promise<BrochurePackageSummary[]> => {
+    const snap = await adminDb
+      .collection(COL.brochurePackages)
+      .where("isDeleted", "==", false)
+      .select("name", "destination", "duration", "basePrice", "createdAt", "updatedAt", "createdBy", "updatedBy", "isDeleted")
+      .get();
 
-  return snap.docs
-    .map((doc) => serializeDoc<BrochurePackageSummary>(doc))
-    .sort((a, b) => (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || ""));
-}
+    return snap.docs
+      .map((doc) => serializeDoc<BrochurePackageSummary>(doc))
+      .sort((a, b) => (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || ""));
+  },
+  ["brochure-packages-list-v1"],
+  { revalidate: 60, tags: ["brochure-packages"] },
+);
 
 export async function getBrochurePackage(id: string): Promise<BrochurePackageRecord | null> {
   const ref = adminDb.collection(COL.brochurePackages).doc(id);

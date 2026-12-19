@@ -8,6 +8,7 @@ import {
 } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { instrumentFirestore } from "@/lib/audit-log/instrument-firestore";
 
 const isNew = getApps().length === 0;
 const projectId =
@@ -37,8 +38,9 @@ function initializeFirebaseAdmin() {
 const app = isNew ? initializeFirebaseAdmin() : getApp();
 
 export const adminAuth = getAuth(app);
-export const adminDb = getFirestore(app);
+const rawDb = getFirestore(app);
 if (isNew) {
   // settings() may only be called once, so it's guarded against hot reload
-  adminDb.settings({ ignoreUndefinedProperties: true });
+  rawDb.settings({ ignoreUndefinedProperties: true });
 }
+export const adminDb = instrumentFirestore(rawDb);

@@ -1,5 +1,5 @@
 "use server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
 import {
@@ -44,6 +44,7 @@ export async function createOrderSource(input: unknown): Promise<ActionResult> {
   );
   await batch.commit();
 
+  revalidateTag("order-sources", "max");
   revalidatePath("/order-sources");
   return { ok: true };
 }
@@ -74,6 +75,7 @@ export async function updateOrderSource(id: string, input: unknown): Promise<Act
   );
   await batch.commit();
 
+  revalidateTag("order-sources", "max");
   revalidatePath("/order-sources");
   return { ok: true };
 }
@@ -108,7 +110,8 @@ export async function deleteOrderSource(id: string): Promise<ActionResult> {
     );
     await batch.commit();
 
-    revalidatePath("/order-sources");
+    revalidateTag("order-sources", "max");
+  revalidatePath("/order-sources");
     return { ok: true };
   } catch (error) {
     console.error("[deleteOrderSource]", error);
@@ -143,6 +146,7 @@ export async function seedOrderSources(): Promise<ActionResult> {
   );
   await batch.commit();
 
+  revalidateTag("order-sources", "max");
   revalidatePath("/order-sources");
   return { ok: true };
 }

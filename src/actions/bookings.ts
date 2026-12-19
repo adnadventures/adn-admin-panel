@@ -1,5 +1,5 @@
 "use server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import type { QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModuleEditor } from "@/lib/auth/session";
@@ -8,6 +8,7 @@ import { todayIST } from "@/lib/format";
 import {
   COL, auditEntry, createMeta, isValidDocId, toSearchName, updateMeta,
 } from "@/lib/firestore/helpers";
+import { recomputeCustomerSortKeys } from "@/lib/data/customer-sort-key";
 import { deleteInvoiceStorageObjects } from "@/lib/r2/invoice-storage";
 import { bookingInputSchema } from "@/lib/validators/booking";
 import type {
@@ -163,7 +164,8 @@ export async function createBooking(input: unknown): Promise<Result> {
       return ref.id;
     });
     revalidatePath("/bookings");
-    revalidatePath("/");
+    revalidateTag("bookings", "max");
+  revalidatePath("/");
     return { ok: true, id };
   } catch (e) {
     return fail(e);
@@ -250,7 +252,8 @@ export async function updateBooking(id: string, input: unknown): Promise<Result>
     });
     revalidatePath("/bookings");
     revalidatePath(`/bookings/${id}`);
-    revalidatePath("/");
+    revalidateTag("bookings", "max");
+  revalidatePath("/");
     return { ok: true, id };
   } catch (e) {
     return fail(e);
@@ -278,6 +281,7 @@ export async function setBookingStatus(id: string, status: BookingStatus): Promi
 
   revalidatePath("/bookings");
   revalidatePath(`/bookings/${id}`);
+  revalidateTag("bookings", "max");
   revalidatePath("/");
   return { ok: true, id };
 }
@@ -289,7 +293,10 @@ export async function deleteBooking(id: string): Promise<Result> {
     const ref = adminDb.collection(COL.bookings).doc(id);
     const membersSnap = await ref.collection("members").get();
     const aadhaarPaths: string[] = [];
+    const affectedCustomerIds: string[] = [];
     for (const m of membersSnap.docs) {
+      const cid = m.data()?.customerId;
+      if (typeof cid === "string" && cid.length > 0) affectedCustomerIds.push(cid);
       const path = m.data()?.aadhaarCard?.objectPath;
       if (typeof path === "string" && path.startsWith("booking-aadhaar/")) {
         aadhaarPaths.push(path);
@@ -339,10 +346,15 @@ export async function deleteBooking(id: string): Promise<Result> {
     });
 
     await deleteInvoiceStorageObjects(aadhaarPaths, "deleteBooking");
+    if (affectedCustomerIds.length > 0) {
+      await recomputeCustomerSortKeys(affectedCustomerIds);
+      revalidateTag("customers", "max");
+    }
 
     revalidatePath("/bookings");
     revalidatePath(`/bookings/${id}`);
-    revalidatePath("/");
+    revalidateTag("bookings", "max");
+  revalidatePath("/");
     return { ok: true, id };
   } catch (error) {
     if (error instanceof UserError) return { ok: false, error: error.message };

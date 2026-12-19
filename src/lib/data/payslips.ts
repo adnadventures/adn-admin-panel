@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
 import type { EmployeeSalaryConfig, Payslip } from "@/types/models";
@@ -32,16 +33,20 @@ export async function listPayslipEmployees(): Promise<PayslipEmployee[]> {
   return employees.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function listSalaryConfigs(): Promise<EmployeeSalaryConfig[]> {
-  const snap = await adminDb
-    .collection(COL.salaryConfigs)
-    .where("isDeleted", "==", false)
-    .get();
+export const listSalaryConfigs = unstable_cache(
+  async (): Promise<EmployeeSalaryConfig[]> => {
+    const snap = await adminDb
+      .collection(COL.salaryConfigs)
+      .where("isDeleted", "==", false)
+      .get();
 
-  return snap.docs
-    .map((doc) => serializeDoc<EmployeeSalaryConfig>(doc))
-    .sort((a, b) => a.employeeName.localeCompare(b.employeeName));
-}
+    return snap.docs
+      .map((doc) => serializeDoc<EmployeeSalaryConfig>(doc))
+      .sort((a, b) => a.employeeName.localeCompare(b.employeeName));
+  },
+  ["payslips-salary-configs-v1"],
+  { revalidate: 60, tags: ["payslips"] },
+);
 
 export async function getPayslipById(id: string): Promise<Payslip | null> {
   const snap = await adminDb.collection(COL.payslips).doc(id).get();
@@ -49,17 +54,21 @@ export async function getPayslipById(id: string): Promise<Payslip | null> {
   return serializeDoc<Payslip>(snap);
 }
 
-export async function listPayslips(employeeId?: string): Promise<Payslip[]> {
-  let q = adminDb.collection(COL.payslips).where("isDeleted", "==", false);
-  if (employeeId) {
-    q = q.where("employeeId", "==", employeeId);
-  }
-  const snap = await q.get();
-  return snap.docs
-    .map((doc) => serializeDoc<Payslip>(doc))
-    .sort((a, b) => {
-      const monthCmp = b.salaryMonth.localeCompare(a.salaryMonth);
-      if (monthCmp !== 0) return monthCmp;
-      return b.createdAt.localeCompare(a.createdAt);
-    });
-}
+export const listPayslips = unstable_cache(
+  async (employeeId?: string): Promise<Payslip[]> => {
+    let q = adminDb.collection(COL.payslips).where("isDeleted", "==", false);
+    if (employeeId) {
+      q = q.where("employeeId", "==", employeeId);
+    }
+    const snap = await q.get();
+    return snap.docs
+      .map((doc) => serializeDoc<Payslip>(doc))
+      .sort((a, b) => {
+        const monthCmp = b.salaryMonth.localeCompare(a.salaryMonth);
+        if (monthCmp !== 0) return monthCmp;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+  },
+  ["payslips-list-v1"],
+  { revalidate: 60, tags: ["payslips"] },
+);

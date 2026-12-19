@@ -12,6 +12,7 @@ import type { SessionUser } from "@/types/roles";
 import { Brand } from "./brand";
 import { NavLinks } from "./nav-links";
 import { ThemeToggle } from "./theme-toggle";
+import { clearAllUserCaches } from "@/lib/offline/user-cache";
 
 export function Topbar({ user }: { user: SessionUser }) {
   const [open, setOpen] = useState(false);
@@ -19,6 +20,7 @@ export function Topbar({ user }: { user: SessionUser }) {
   const initials = user.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
   async function logout() {
+    await clearAllUserCaches().catch(() => {});
     await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/login");
     router.refresh();

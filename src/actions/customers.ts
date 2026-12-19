@@ -1,9 +1,10 @@
 "use server";
 import { randomUUID } from "node:crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireModule, requireModuleEditor } from "@/lib/auth/session";
 import { listCustomersPage } from "@/lib/data/customers";
+import { buildPrimaryInvoiceSortKey, recomputeCustomerSortKeys } from "@/lib/data/customer-sort-key";
 import {
   COL, auditEntry, createMeta, isValidDocId, toSearchName, updateMeta,
 } from "@/lib/firestore/helpers";
@@ -82,8 +83,14 @@ export async function createCustomer(input: unknown, force = false): Promise<Res
   if (enc.error) return { ok: false, error: enc.error };
 
   const ref = adminDb.collection(COL.customers).doc();
+  const primaryInvoiceSortKey = buildPrimaryInvoiceSortKey({
+    primaryInvoice: null,
+    searchName: fields.searchName,
+    name: fields.name,
+    sourceSno: null,
+  });
   const batch = adminDb.batch();
-  batch.set(ref, { ...fields, idDocs: enc.docs, ...createMeta(user) });
+  batch.set(ref, { ...fields, primaryInvoiceSortKey, invoiceNumbers: [], idDocs: enc.docs, ...createMeta(user) });
   batch.set(
     adminDb.collection(COL.auditLogs).doc(),
     auditEntry(user, "customer.create", "customer", ref.id, {
@@ -93,6 +100,7 @@ export async function createCustomer(input: unknown, force = false): Promise<Res
   );
   await batch.commit();
 
+  revalidateTag("customers", "max");
   revalidatePath("/customers");
   revalidatePath("/");
   return { ok: true, id: ref.id };
@@ -135,7 +143,9 @@ export async function updateCustomer(id: string, input: unknown, force = false):
     }),
   );
   await batch.commit();
+  await recomputeCustomerSortKeys([id]);
 
+  revalidateTag("customers", "max");
   revalidatePath("/customers");
   revalidatePath(`/customers/${id}`);
   return { ok: true };
@@ -178,7 +188,8 @@ export async function deleteCustomer(id: string): Promise<Result> {
     );
     await batch.commit();
 
-    revalidatePath("/customers");
+    revalidateTag("customers", "max");
+  revalidatePath("/customers");
     revalidatePath(`/customers/${id}`);
     revalidatePath("/");
     return { ok: true };
@@ -188,7 +199,10 @@ export async function deleteCustomer(id: string): Promise<Result> {
   }
 }
 
-export async function deleteCustomersBulk(ids: string[]): Promise<{
+export async function deleteCustomersBulk(
+  ids: string[],
+  options?: { skipRevalidate?: boolean },
+): Promise<{
   deletedIds: string[];
   failedIds: string[];
   errors: string[];
@@ -249,6 +263,7 @@ export async function deleteCustomersBulk(ids: string[]): Promise<{
       const memberships = await adminDb
         .collectionGroup("members")
         .where("customerId", "in", chunk)
+        .select("customerId", "status")
         .get();
       for (const m of memberships.docs) {
         if (m.data().status !== "active") continue;
@@ -310,7 +325,8 @@ export async function deleteCustomersBulk(ids: string[]): Promise<{
       }
     }
 
-    if (deletedIds.length > 0) {
+    if (deletedIds.length > 0 && !options?.skipRevalidate) {
+      revalidateTag("customers", "max");
       revalidatePath("/customers");
       revalidatePath("/");
     }
