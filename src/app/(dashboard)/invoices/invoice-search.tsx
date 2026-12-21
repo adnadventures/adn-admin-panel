@@ -29,6 +29,22 @@ const statusLabels = {
   cancelled: "Cancelled",
 } as const;
 
+function getInvoiceRemainingBalance(invoice: Invoice): number {
+  const paidFromPayments = Array.isArray(invoice.payments)
+    ? invoice.payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0)
+    : null;
+  const amountPaid = paidFromPayments !== null ? paidFromPayments : (Number(invoice.amountPaid) || 0);
+  return Math.max((Number(invoice.total) || 0) - amountPaid, 0);
+}
+
+function formatInvoiceStatusLabel(invoice: Invoice): string {
+  if (invoice.status === "partially_paid") {
+    const balance = getInvoiceRemainingBalance(invoice);
+    return `${statusLabels.partially_paid} (${formatMoney(balance, invoice.currency)} balance)`;
+  }
+  return statusLabels[invoice.status];
+}
+
 function periodRange(period: Exclude<Period, "custom">, today: string): DateRange {
   if (period === "all-time") return { start: "", end: "" };
 
@@ -368,7 +384,7 @@ export function InvoiceSearch({
                   <td className="px-4 py-3 text-right font-medium">{formatMoney(invoice.total, invoice.currency)}</td>
                   <td className="px-4 py-3">
                     <span className="inline-flex rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
-                      {statusLabels[invoice.status]}
+                      {formatInvoiceStatusLabel(invoice)}
                     </span>
                   </td>
                   {canManage && (

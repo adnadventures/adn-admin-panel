@@ -10,7 +10,7 @@ import {
   type EvaluatedCategoryUsage,
   type QuotaBudgetsConfig,
 } from "./quota-math";
-import { getAppUsageSnapshot, type DailyUsageCounts } from "./usage-tracker";
+import { flushAndSyncSharedUsage, getAppUsageSnapshot, type DailyUsageCounts } from "./usage-tracker";
 
 export type AuditLogSummary = {
   ptDayKey: string;
@@ -20,6 +20,9 @@ export type AuditLogSummary = {
   appTracked: {
     instanceId: string;
     startedAt: string;
+    sharedStoreActive: boolean;
+    sharedBucketName: string | null;
+    lastSyncError: string | null;
     current: DailyUsageCounts;
     history: DailyUsageCounts[];
   };
@@ -83,6 +86,7 @@ export async function getAuditLogSummary(options?: {
   const [official, budgets] = await Promise.all([
     getOfficialFirestoreMetrics(Boolean(options?.forceOfficialRefresh)),
     options?.budgetsOverride ? Promise.resolve(options.budgetsOverride) : getCachedBudgets(),
+    flushAndSyncSharedUsage(now).catch(() => {}),
   ]);
   const appTracked = getAppUsageSnapshot(now);
   const useOfficial = official.status === "ok" && official.read !== null;

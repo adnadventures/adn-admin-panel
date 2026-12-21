@@ -1,6 +1,6 @@
 import { getCurrentPtDayStartDate } from "./quota-math";
 
-export type OfficialMetricsStatus = "ok" | "permission_denied" | "delayed" | "unavailable";
+export type OfficialMetricsStatus = "ok" | "permission_denied" | "billing_required" | "delayed" | "unavailable";
 
 export type OfficialFirestoreMetrics = {
   status: OfficialMetricsStatus;
@@ -114,18 +114,26 @@ export async function getOfficialFirestoreMetrics(forceRefresh = false): Promise
     const msg = err instanceof Error ? err.message : String(err);
     const statusCode = (err as { response?: { status?: number }; code?: number })?.response?.status
       ?? (err as { code?: number })?.code;
+    const isBillingRequired = /billing/i.test(msg);
     const isPermissionDenied =
-      statusCode === 403 || msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("IAM");
+      !isBillingRequired &&
+      (statusCode === 403 || msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("IAM"));
 
     const data: OfficialFirestoreMetrics = {
-      status: isPermissionDenied ? "permission_denied" : "unavailable",
+      status: isBillingRequired
+        ? "billing_required"
+        : isPermissionDenied
+          ? "permission_denied"
+          : "unavailable",
       projectId,
       read: null,
       write: null,
       delete: null,
-      note: isPermissionDenied
-        ? `Cloud Monitoring API returned 403 Permission Denied. Grant 'roles/monitoring.viewer' to firebase-adminsdk-fbsvc@${projectId}.iam.gserviceaccount.com in GCP IAM to enable official counts.`
-        : `Cloud Monitoring API unavailable (${msg}).`,
+      note: isBillingRequired
+        ? `Cloud Monitoring API requires Google Cloud Billing on project ${projectId} (Spark plan projects cannot query monitoring.googleapis.com without billing enabled).`
+        : isPermissionDenied
+          ? `Cloud Monitoring API returned 403 Permission Denied. Grant 'roles/monitoring.viewer' to firebase-adminsdk-fbsvc@${projectId}.iam.gserviceaccount.com in GCP IAM to enable official counts.`
+          : `Cloud Monitoring API unavailable (${msg}).`,
       fetchedAt: endIso,
       ptDayStartIso,
     };

@@ -227,7 +227,11 @@ export function AuditLogDashboard({ initial }: { initial: AuditLogSummary }) {
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">App-Tracked (Instance {summary.appTracked.instanceId}):</span>
+                    <span className="text-muted-foreground">
+                      {summary.appTracked.sharedStoreActive
+                        ? "App-Tracked (Shared):"
+                        : `App-Tracked (Instance ${summary.appTracked.instanceId}):`}
+                    </span>
                     <span className="font-mono font-medium">{appVal.toLocaleString()}</span>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
@@ -273,17 +277,26 @@ export function AuditLogDashboard({ initial }: { initial: AuditLogSummary }) {
           <CardHeader>
             <CardTitle className="text-base">Application-Tracked Operations (Zero Extra Firestore Cost)</CardTitle>
             <CardDescription>
-              Instance ID: <code>{summary.appTracked.instanceId}</code> · Started:{" "}
-              {new Date(summary.appTracked.startedAt).toLocaleString("en-IN")}
+              {summary.appTracked.sharedStoreActive ? (
+                <>Mode: <code>Shared Cross-Instance (R2)</code> · Node: <code>{summary.appTracked.instanceId}</code></>
+              ) : (
+                <>Instance ID: <code>{summary.appTracked.instanceId}</code></>
+              )}
+              {" "}· Started: {new Date(summary.appTracked.startedAt).toLocaleString("en-IN")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
             <p>
-              Counts are recorded in server memory from successful <code>adminDb</code> reads, batch/transaction writes, and deletes without writing counter documents to Firestore.
-              Failed operations recorded today: <strong>{summary.appTracked.current.failed}</strong>.
+              Counts are recorded from successful <code>adminDb</code> reads, batch/transaction writes, and deletes
+              {summary.appTracked.sharedStoreActive
+                ? " and merged across all users and server instances into shared Cloudflare R2 storage without writing counter documents to Firestore."
+                : " in server memory without writing counter documents to Firestore."}
+              {" "}Failed operations recorded today: <strong>{summary.appTracked.current.failed}</strong>.
             </p>
             <p className="text-xs">
-              Limitation: On serverless deployments (Vercel), counts are per warm server instance and reset if the instance restarts. Grant <code>roles/monitoring.viewer</code> for cross-instance official totals.
+              {summary.appTracked.sharedStoreActive
+                ? "Shared across all browsers, users, and serverless instances with 0 extra Firestore operations. Resets daily at 00:00 America/Los_Angeles."
+                : "Limitation: Per warm server instance only; enable shared storage or Cloud Billing for cross-instance totals."}
             </p>
           </CardContent>
         </Card>
