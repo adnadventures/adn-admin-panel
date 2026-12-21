@@ -39,6 +39,7 @@ export default async function CrmPage() {
         .map((s) => ({ id: s.id, name: s.name }))}
       isEmployeeView={isEmployeeView}
       isAdmin={isAdmin}
+      currentUserUid={user.uid}
     />
   );
 }

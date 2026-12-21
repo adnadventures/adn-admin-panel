@@ -1,5 +1,6 @@
+import type { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
-import { listCrmStages } from "@/lib/data/crm";
+import { listCrmActivities, listCrmStages } from "@/lib/data/crm";
 import { adminDb } from "@/lib/firebase/admin";
 import { COL, serializeDoc } from "@/lib/firestore/helpers";
 import type { CrmLead } from "@/types/crm";
@@ -71,7 +72,25 @@ async function fetchAllActiveCrmLeads(): Promise<CrmLead[]> {
   return allLeads;
 }
 
-export async function GET() {
+function getNormalizedDateStr(dateStr?: string): string {
+  if (!dateStr) return "";
+  const trimmed = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  try {
+    const d = new Date(trimmed);
+    if (!Number.isNaN(d.getTime())) {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(d);
+    }
+  } catch {}
+  return trimmed.slice(0, 10);
+}
+
+export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -83,11 +102,46 @@ export async function GET() {
     );
   }
 
+  const employeeId = request.nextUrl.searchParams.get("employeeId")?.trim() || "";
+  const filterDate = request.nextUrl.searchParams.get("date")?.trim() || "";
+  const rawDateType = request.nextUrl.searchParams.get("dateType")?.trim() || "";
+  const dateType =
+    rawDateType === "meetings" || rawDateType === "leads_created" ? rawDateType : "";
+
   try {
-    const [stages, leads] = await Promise.all([
+    const [stages, allLeads, activities] = await Promise.all([
       listCrmStages(),
       fetchAllActiveCrmLeads(),
+      filterDate && dateType === "meetings" ? listCrmActivities() : Promise.resolve([]),
     ]);
+
+    let leads = allLeads;
+    if (filterDate && dateType === "meetings") {
+      const matchingLeadIds = new Set<string>();
+      for (const act of activities) {
+        if (act.isDeleted) continue;
+        if (employeeId && act.createdBy !== employeeId) continue;
+        if (getNormalizedDateStr(act.dueDate) === filterDate && act.relatedToId) {
+          matchingLeadIds.add(act.relatedToId);
+        }
+      }
+      for (const lead of allLeads) {
+        if (employeeId && lead.createdBy !== employeeId) continue;
+        if (lead.activityDate && getNormalizedDateStr(lead.activityDate) === filterDate) {
+          matchingLeadIds.add(lead.id);
+        }
+      }
+      leads = allLeads.filter((l) => matchingLeadIds.has(l.id));
+    } else if (filterDate && dateType === "leads_created") {
+      leads = allLeads.filter((l) => {
+        if (employeeId && l.createdBy !== employeeId) return false;
+        return getNormalizedDateStr(l.createdAt) === filterDate;
+      });
+    } else if (employeeId) {
+      leads = allLeads.filter(
+        (l) => l.createdBy === employeeId || l.assignedTo === employeeId,
+      );
+    }
 
     const sortedLeads = [...leads].sort((a, b) =>
       (b.createdAt || "").localeCompare(a.createdAt || ""),

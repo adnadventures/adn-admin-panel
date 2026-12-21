@@ -84,7 +84,10 @@ interface CrmKanbanPipelineProps {
   initialOrderSources?: Array<{ id: string; name: string }>;
   isEmployeeView?: boolean;
   isAdmin?: boolean;
+  currentUserUid?: string;
 }
+
+type DateFilterType = "meetings" | "leads_created";
 
 function getNormalizedDateStr(dateStr?: string): string {
   if (!dateStr) return "";
@@ -200,6 +203,7 @@ type CrmNavState = {
   filters: FilterState;
   selectedEmployee: string;
   selectedMeetingDate: string;
+  dateFilterType: DateFilterType | null;
   boardScrollLeft: number;
   boardScrollTop: number;
   tableScrollLeft: number;
@@ -227,6 +231,10 @@ function readCrmNavState(): CrmNavState | null {
           : initialFilters,
       selectedEmployee: typeof parsed.selectedEmployee === "string" ? parsed.selectedEmployee : "all",
       selectedMeetingDate: typeof parsed.selectedMeetingDate === "string" ? parsed.selectedMeetingDate : "",
+      dateFilterType:
+        parsed.dateFilterType === "meetings" || parsed.dateFilterType === "leads_created"
+          ? parsed.dateFilterType
+          : null,
       boardScrollLeft: typeof parsed.boardScrollLeft === "number" ? parsed.boardScrollLeft : 0,
       boardScrollTop: typeof parsed.boardScrollTop === "number" ? parsed.boardScrollTop : 0,
       tableScrollLeft: typeof parsed.tableScrollLeft === "number" ? parsed.tableScrollLeft : 0,
@@ -310,6 +318,7 @@ export function CrmKanbanPipeline({
   initialOrderSources = [],
   isEmployeeView = false,
   isAdmin = false,
+  currentUserUid = "",
 }: CrmKanbanPipelineProps) {
   const router = useRouter();
   const [stages, setStages] = React.useState<CrmStage[]>(initialStages);
@@ -318,6 +327,9 @@ export function CrmKanbanPipeline({
   const [activities] = React.useState<CrmActivity[]>(initialActivities);
   const [selectedEmployee, setSelectedEmployee] = React.useState<string>("all");
   const [selectedMeetingDate, setSelectedMeetingDate] = React.useState<string>("");
+  const [dateFilterType, setDateFilterType] = React.useState<DateFilterType | null>(null);
+  const [dateTypeMenuOpen, setDateTypeMenuOpen] = React.useState(false);
+  const dateFilterRef = React.useRef<HTMLDivElement | null>(null);
 
   // View Mode: default is "kanban"
   const [viewMode, setViewMode] = React.useState<"kanban" | "table">("kanban");
@@ -332,7 +344,18 @@ export function CrmKanbanPipeline({
     if (!isAdmin || exportingPdf) return;
     setExportingPdf(true);
     try {
-      const response = await fetch("/api/crm/leads/export", { cache: "no-store" });
+      const params = new URLSearchParams();
+      if (selectedEmployee !== "all") {
+        params.set("employeeId", selectedEmployee);
+      }
+      if (selectedMeetingDate && dateFilterType) {
+        params.set("date", selectedMeetingDate);
+        params.set("dateType", dateFilterType);
+      }
+      const qs = params.toString();
+      const response = await fetch(`/api/crm/leads/export${qs ? `?${qs}` : ""}`, {
+        cache: "no-store",
+      });
       const data = (await response.json()) as CrmLeadsExportPayload | { error?: string };
       if (!response.ok || !("stages" in data)) {
         throw new Error(("error" in data && data.error) || "Failed to export CRM leads");
@@ -378,6 +401,7 @@ export function CrmKanbanPipeline({
         setFilters(saved.filters);
         setSelectedEmployee(saved.selectedEmployee);
         setSelectedMeetingDate(saved.selectedMeetingDate);
+        setDateFilterType(saved.dateFilterType);
         if (saved.selectedLeadId) {
           setSelectedLeadId(saved.selectedLeadId);
         }
@@ -550,15 +574,60 @@ export function CrmKanbanPipeline({
     return "Name unavailable";
   }, [selectedEmployee, selectedEmployeeObj]);
 
-  // Map of Lead ID -> matching CrmActivity[] for selectedMeetingDate
+  // Close date-type selector dropdown on outside click
+  React.useEffect(() => {
+    if (!dateTypeMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (dateFilterRef.current && !dateFilterRef.current.contains(e.target as Node)) {
+        setDateTypeMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [dateTypeMenuOpen]);
+
+  const clearDateFilter = React.useCallback(() => {
+    setSelectedMeetingDate("");
+    setDateFilterType(null);
+    setDateTypeMenuOpen(false);
+  }, []);
+
+  const hasAnyActiveFilter =
+    activeFilterCount > 0 ||
+    Boolean(selectedMeetingDate) ||
+    Boolean(dateFilterType) ||
+    (!isEmployeeView && selectedEmployee !== "all");
+
+  const clearAllActiveFilters = React.useCallback(() => {
+    setFilters(initialFilters);
+    setSelectedMeetingDate("");
+    setDateFilterType(null);
+    setDateTypeMenuOpen(false);
+    if (!isEmployeeView) {
+      setSelectedEmployee("all");
+    }
+    setSearchQuery("");
+  }, [isEmployeeView]);
+
+  // Active creator scope when date filter is active:
+  // - Employees always scope strictly to their own createdBy UID.
+  // - Admins scope to selectedEmployee.createdBy when a specific employee is chosen.
+  const activeCreatorFilterUid = React.useMemo(() => {
+    if (isEmployeeView) return currentUserUid;
+    if (selectedEmployee !== "all") return selectedEmployee;
+    return null;
+  }, [isEmployeeView, currentUserUid, selectedEmployee]);
+
+  // Map of Lead ID -> matching CrmActivity[] when viewing Meetings on selectedMeetingDate
   const leadActivitiesOnSelectedDate = React.useMemo(() => {
     const map = new Map<string, CrmActivity[]>();
-    if (!selectedMeetingDate) return map;
+    if (!selectedMeetingDate || dateFilterType !== "meetings") return map;
 
     const normFilter = selectedMeetingDate.trim();
 
     activities.forEach((act) => {
       if (act.isDeleted) return;
+      if (activeCreatorFilterUid && act.createdBy !== activeCreatorFilterUid) return;
       const actDate = getNormalizedDateStr(act.dueDate);
       if (actDate === normFilter && act.relatedToId) {
         const existing = map.get(act.relatedToId) || [];
@@ -567,8 +636,9 @@ export function CrmKanbanPipeline({
       }
     });
 
-    // Also check direct lead.activityDate in case activities list didn't capture or for backward-compatibility
+    // Backward-compatible fallback for lead.activityDate (strictly gated by creator)
     leads.forEach((lead) => {
+      if (activeCreatorFilterUid && lead.createdBy !== activeCreatorFilterUid) return;
       if (lead.activityDate) {
         const leadActDate = getNormalizedDateStr(lead.activityDate);
         if (leadActDate === normFilter && !map.has(lead.id)) {
@@ -598,21 +668,27 @@ export function CrmKanbanPipeline({
     });
 
     return map;
-  }, [activities, leads, selectedMeetingDate]);
+  }, [activities, leads, selectedMeetingDate, dateFilterType, activeCreatorFilterUid]);
 
-  // Filtered leads applying search + filters + employee + meeting date filter
+  // Filtered leads applying search + filters + employee + date filter type
   const filteredLeads = React.useMemo(() => {
+    const normDate = selectedMeetingDate.trim();
     return leads.filter((lead) => {
-      // 0. Employee Filter: Creator or Assigned (lead.createdBy === selectedEmployee || lead.assignedTo === selectedEmployee)
-      if (selectedEmployee !== "all") {
-        if (lead.createdBy !== selectedEmployee && lead.assignedTo !== selectedEmployee) {
+      // 0.1 Date Filter for Meetings or Leads Created
+      if (normDate && dateFilterType === "meetings") {
+        if (!leadActivitiesOnSelectedDate.has(lead.id)) {
           return false;
         }
-      }
-
-      // 0.1 Date Filter for Upcoming Meetings / Activities
-      if (selectedMeetingDate) {
-        if (!leadActivitiesOnSelectedDate.has(lead.id)) {
+      } else if (normDate && dateFilterType === "leads_created") {
+        if (activeCreatorFilterUid && lead.createdBy !== activeCreatorFilterUid) {
+          return false;
+        }
+        if (getNormalizedDateStr(lead.createdAt) !== normDate) {
+          return false;
+        }
+      } else if (selectedEmployee !== "all") {
+        // 0. Normal Employee Filter (no date filter active): Creator or Assigned
+        if (lead.createdBy !== selectedEmployee && lead.assignedTo !== selectedEmployee) {
           return false;
         }
       }
@@ -693,7 +769,7 @@ export function CrmKanbanPipeline({
 
       return true;
     });
-  }, [leads, searchQuery, filters, selectedEmployee, selectedMeetingDate, leadActivitiesOnSelectedDate, isEmployeeView]);
+  }, [leads, searchQuery, filters, selectedEmployee, selectedMeetingDate, dateFilterType, leadActivitiesOnSelectedDate, activeCreatorFilterUid, isEmployeeView]);
 
   // Overall pipeline revenue for filtered leads (sum of valid lead amounts across all stages)
   const totalPipelineRevenue = React.useMemo(() => {
@@ -780,6 +856,7 @@ export function CrmKanbanPipeline({
       filters,
       selectedEmployee,
       selectedMeetingDate,
+      dateFilterType,
       boardScrollLeft: boardScrollRef.current?.scrollLeft ?? 0,
       boardScrollTop: boardScrollRef.current?.scrollTop ?? 0,
       tableScrollLeft: tableScrollRef.current?.scrollLeft ?? 0,
@@ -791,7 +868,7 @@ export function CrmKanbanPipeline({
     });
     setSelectedLeadId(lead.id);
     router.push(`/crm/leads/${lead.id}`);
-  }, [filters, router, searchQuery, selectedEmployee, selectedMeetingDate, viewMode]);
+  }, [filters, router, searchQuery, selectedEmployee, selectedMeetingDate, dateFilterType, viewMode]);
 
   // Handle Drag Start
   const handleDragStart = (e: React.DragEvent, leadId: string) => {
@@ -1069,9 +1146,9 @@ export function CrmKanbanPipeline({
       {/* TOP HEADER / CONTROL BAR */}
       <div className="flex flex-col gap-2.5 px-1 pb-3 shrink-0 border-b border-border/40">
         {/* FIRST ROW: Pipeline title, Lead count, Total Revenue, View toggle, Filter, Employee Filter, Date Filter, New button */}
-        <div className="flex items-center justify-between gap-3 overflow-x-auto no-scrollbar py-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 py-0.5">
           {/* Left group */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {/* 1. Pipeline Title */}
             <h1 className="text-xl font-bold tracking-tight text-foreground shrink-0">
               Pipeline
@@ -1087,16 +1164,26 @@ export function CrmKanbanPipeline({
               Total {formatINR(totalPipelineRevenue)}
             </span>
 
-            {/* Active Meeting Date badge if filter selected */}
-            {selectedMeetingDate && (
+            {/* Active Date Filter badge if filter selected */}
+            {selectedMeetingDate && dateFilterType && (
               <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1.5 shrink-0">
                 <Calendar className="h-3 w-3" />
-                <span>Meetings on {selectedMeetingDate}</span>
                 <button
                   type="button"
-                  onClick={() => setSelectedMeetingDate("")}
+                  onClick={() => setDateTypeMenuOpen((prev) => !prev)}
+                  className="hover:underline"
+                  title="Change what to view for this date"
+                >
+                  {dateFilterType === "meetings"
+                    ? `Meetings on ${selectedMeetingDate}`
+                    : `Leads created on ${selectedMeetingDate}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={clearDateFilter}
                   className="hover:text-amber-700 dark:hover:text-amber-300 ml-0.5"
                   title="Clear date filter"
+                  aria-label="Clear date filter"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -1135,25 +1222,41 @@ export function CrmKanbanPipeline({
               </button>
             </div>
 
-            {/* 5. Filter Button */}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
-              className={cn(
-                "h-8 gap-1.5 text-xs font-medium border-border/60 shrink-0",
-                (activeFilterCount > 0 || isFilterPanelOpen) &&
-                  "border-primary text-primary bg-primary/5 font-semibold"
+            {/* 5. Filter Button with top-right corner Clear (X) badge */}
+            <div className="relative inline-flex shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
+                className={cn(
+                  "h-8 gap-1.5 text-xs font-medium border-border/60 shrink-0",
+                  (activeFilterCount > 0 || isFilterPanelOpen) &&
+                    "border-primary text-primary bg-primary/5 font-semibold"
+                )}
+              >
+                <Filter className="h-3.5 w-3.5" />
+                <span>Filter</span>
+                {activeFilterCount > 0 && (
+                  <span className="h-4 w-4 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </Button>
+              {hasAnyActiveFilter && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearAllActiveFilters();
+                  }}
+                  title="Clear all filters"
+                  aria-label="Clear all filters"
+                  className="absolute -top-1.5 -right-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-xs transition-colors hover:border-destructive hover:bg-destructive hover:text-destructive-foreground"
+                >
+                  <X className="h-2.5 w-2.5 stroke-[2.5]" />
+                </button>
               )}
-            >
-              <Filter className="h-3.5 w-3.5" />
-              <span>Filter</span>
-              {activeFilterCount > 0 && (
-                <span className="h-4 w-4 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center">
-                  {activeFilterCount}
-                </span>
-              )}
-            </Button>
+            </div>
 
             {/* 5.1 Download PDF Button (Admin only) */}
             {isAdmin && (
@@ -1176,7 +1279,7 @@ export function CrmKanbanPipeline({
           </div>
 
           {/* Right group in First Row: 6. Employee Filter, 7. Date Filter, 8. New Button */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {/* 6. Employee Filter Dropdown (hidden for employee role) */}
             {!isEmployeeView && (
               <>
@@ -1251,16 +1354,26 @@ export function CrmKanbanPipeline({
               </>
             )}
 
-            {/* 7. Date Filter */}
-            <div className="flex items-center gap-1 shrink-0">
+            {/* 7. Date Filter with Type Selection Dropdown */}
+            <div ref={dateFilterRef} className="relative flex items-center gap-1 shrink-0">
               <div className="relative flex items-center">
                 <Calendar className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
                 <input
                   type="date"
                   value={selectedMeetingDate}
-                  onChange={(e) => setSelectedMeetingDate(e.target.value)}
-                  title="Filter by Scheduled Meeting / Activity Date"
-                  aria-label="Filter by meeting date"
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setSelectedMeetingDate(nextDate);
+                    if (!nextDate) {
+                      setDateFilterType(null);
+                      setDateTypeMenuOpen(false);
+                    } else {
+                      setDateFilterType(null);
+                      setDateTypeMenuOpen(true);
+                    }
+                  }}
+                  title="Filter by Date (Meetings or Leads created)"
+                  aria-label="Filter by date"
                   className="h-8 pl-8 pr-2 text-xs rounded-md bg-muted/40 border border-border/60 text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-ring focus:bg-background cursor-pointer w-32 sm:w-36"
                 />
               </div>
@@ -1269,13 +1382,54 @@ export function CrmKanbanPipeline({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => setSelectedMeetingDate("")}
-                  className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground border-border/60 gap-1 shrink-0"
-                  title="Clear Meeting Date Filter"
+                  onClick={clearDateFilter}
+                  className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground border-border/60 shrink-0"
+                  title="Clear date filter"
+                  aria-label="Clear date filter"
                 >
                   <X className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">Clear</span>
                 </Button>
+              )}
+              {selectedMeetingDate && dateTypeMenuOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Date filter type"
+                  className="absolute right-0 top-9 z-50 w-64 rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg"
+                >
+                  <div className="px-2 py-1.5 text-xs font-semibold text-foreground">
+                    What would you like to view for this date?
+                  </div>
+                  <div className="mt-1 flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDateFilterType("meetings");
+                        setDateTypeMenuOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted",
+                        dateFilterType === "meetings" && "bg-primary/10 font-semibold text-primary"
+                      )}
+                    >
+                      <span>Meetings on this date</span>
+                      <Calendar className="h-3.5 w-3.5 opacity-70" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDateFilterType("leads_created");
+                        setDateTypeMenuOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted",
+                        dateFilterType === "leads_created" && "bg-primary/10 font-semibold text-primary"
+                      )}
+                    >
+                      <span>Leads created on this date</span>
+                      <Plus className="h-3.5 w-3.5 opacity-70" />
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
 
