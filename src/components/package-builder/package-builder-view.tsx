@@ -57,6 +57,7 @@ import {
 import { useSessionUser } from '@/components/layout/session-user-context';
 import { buildDraftKey, deleteDraft, loadDraft, saveDraft } from '@/lib/draft-storage';
 import { BrochurePage, buildPageList, getTrainPageCount } from '@/components/package-builder/brochure-pages';
+import { addSelectableTextLayer } from '@/lib/package-builder/pdf-text-layer';
 import './brochure.css';
 import {
   Field,
@@ -785,6 +786,7 @@ export function PackageBuilderView({
         canvas.height = 0;
         if (i > 0) pdf.addPage('a4', 'portrait');
         pdf.addImage(img, imageFormat, 0, 0, 210, 297, undefined, 'FAST');
+        addSelectableTextLayer(pdf, targetPage, PAGE_WIDTH, PAGE_HEIGHT);
         await new Promise((r) => setTimeout(r, 0));
       }
       const name = (data.cover.destination || 'package').toString().toLowerCase().replace(/\s+/g, '-');
