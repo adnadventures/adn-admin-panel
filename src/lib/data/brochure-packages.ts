@@ -22,12 +22,31 @@ export type BrochurePackageRecord = {
 export type BrochurePackageSummary = Omit<BrochurePackageRecord, "data">;
 
 const ASSET_PREFIX = "asset://";
+const CHUNKED_ASSET_PREFIX = "asset-chunked://";
 
 async function rehydrateAssets(
   docId: string,
   value: unknown,
   assetMap?: Map<string, string>,
 ): Promise<unknown> {
+  if (typeof value === "string" && value.startsWith(CHUNKED_ASSET_PREFIX)) {
+    const rest = value.slice(CHUNKED_ASSET_PREFIX.length);
+    const sep = rest.lastIndexOf(":");
+    if (sep > 0) {
+      const key = rest.slice(0, sep);
+      const count = Number.parseInt(rest.slice(sep + 1), 10);
+      if (Number.isSafeInteger(count) && count > 0) {
+        const parts: string[] = [];
+        for (let i = 0; i < count; i += 1) {
+          const part = assetMap?.get(`${key}__${i}`);
+          if (typeof part !== "string") return null;
+          parts.push(part);
+        }
+        return parts.join("");
+      }
+    }
+    return null;
+  }
   if (typeof value === "string" && value.startsWith(ASSET_PREFIX)) {
     const key = value.slice(ASSET_PREFIX.length);
     return assetMap?.get(key) ?? null;

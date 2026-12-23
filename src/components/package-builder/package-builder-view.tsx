@@ -213,6 +213,7 @@ export function PackageBuilderView({
   const syncedRevisionRef = useRef<number>(0);
   const serverSaveVersionRef = useRef<number>(serverSaveVersion);
   const syncPromiseRef = useRef<Promise<void> | null>(null);
+  const lastSyncErrorRef = useRef<string | null>(null);
   const hydrationKeyRef = useRef<string | null>(null);
   const hydratedRef = useRef<boolean>(false);
   const writerIdRef = useRef<string | null>(null);
@@ -377,7 +378,12 @@ export function PackageBuilderView({
     if (!targetId) return Promise.resolve();
 
     const sync = async () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        lastSyncErrorRef.current =
+          'You appear to be offline. Your local draft remains available and will sync when reconnected.';
+        return;
+      }
+      lastSyncErrorRef.current = null;
       try {
         while (syncedRevisionRef.current < localRevisionRef.current) {
           const revision = localRevisionRef.current;
@@ -397,6 +403,7 @@ export function PackageBuilderView({
           }
           serverSaveVersionRef.current = result.saveVersion;
           syncedRevisionRef.current = revision;
+          lastSyncErrorRef.current = null;
           retryAttemptRef.current = 0;
           const currentRevision = localRevisionRef.current;
           await persistDraft(
@@ -408,6 +415,10 @@ export function PackageBuilderView({
         }
       } catch (error) {
         console.error('[PackageBuilderView] Background Firestore sync failed:', error);
+        lastSyncErrorRef.current =
+          error instanceof Error
+            ? error.message
+            : 'Could not save package to Firestore. Your local draft remains available.';
         if (typeof navigator === 'undefined' || navigator.onLine) {
           if (retryTimerRef.current === null) {
             const delaysMs = [15_000, 30_000, 60_000, 120_000];
@@ -460,7 +471,7 @@ export function PackageBuilderView({
         void persistDraft(
           structuredClone(latestDataRef.current),
           localRevisionRef.current,
-          false,
+          syncedRevisionRef.current >= localRevisionRef.current,
           serverSaveVersionRef.current,
         );
       }
@@ -576,9 +587,16 @@ export function PackageBuilderView({
         localRevisionRef.current += 1;
       }
       if (hasUserEditedRef.current) {
+        lastSyncErrorRef.current = null;
         await runSyncQueue();
+        if (syncedRevisionRef.current < localRevisionRef.current && !lastSyncErrorRef.current) {
+          await runSyncQueue();
+        }
         if (syncedRevisionRef.current < localRevisionRef.current) {
-          throw new Error('The latest editor changes are not confirmed in Firestore. Your local draft remains available.');
+          throw new Error(
+            lastSyncErrorRef.current ||
+              'The latest editor changes are not confirmed in Firestore. Your local draft remains available.',
+          );
         }
       } else {
         const res = await createBrochurePackage(data);

@@ -19,7 +19,9 @@ type Result =
   | { ok: false; error: string };
 const MANAGE: Role[] = ["admin", "manager", "staff"];
 const ASSET_PREFIX = "asset://";
-const INLINE_DATA_URL_THRESHOLD = 40_000; // offload large base64 images to subcollection so main doc stays well under 1 MiB
+const CHUNKED_ASSET_PREFIX = "asset-chunked://";
+const INLINE_DATA_URL_THRESHOLD = 20_000; // offload base64 images to subcollection so main doc stays well under 1 MiB
+const MAX_ASSET_DOC_CHARS = 700_000; // keep each asset doc safely under Firestore's 1 MiB limit
 
 function extractSummary(data: BrochureData) {
   const customHeading = data.priceHeading?.trim();
@@ -42,8 +44,18 @@ function splitLargeAssets(
 ): unknown {
   if (typeof value === "string" && value.startsWith("data:") && value.length > INLINE_DATA_URL_THRESHOLD) {
     const key = randomUUID();
-    assets.set(key, value);
-    return `${ASSET_PREFIX}${key}`;
+    if (value.length <= MAX_ASSET_DOC_CHARS) {
+      assets.set(key, value);
+      return `${ASSET_PREFIX}${key}`;
+    }
+    const count = Math.ceil(value.length / MAX_ASSET_DOC_CHARS);
+    for (let i = 0; i < count; i += 1) {
+      assets.set(
+        `${key}__${i}`,
+        value.slice(i * MAX_ASSET_DOC_CHARS, (i + 1) * MAX_ASSET_DOC_CHARS),
+      );
+    }
+    return `${CHUNKED_ASSET_PREFIX}${key}:${count}`;
   }
   if (Array.isArray(value)) {
     return value.map((item) => splitLargeAssets(item, assets));
@@ -59,6 +71,14 @@ function splitLargeAssets(
   return value;
 }
 
+function formatFirestoreWriteError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (message.includes("longer than") || message.includes("exceeds the maximum allowed size")) {
+    return "Package data or uploaded images exceed Firestore size limits. Please use smaller images.";
+  }
+  return "Could not save package to Firestore. Your local draft remains available.";
+}
+
 export async function createBrochurePackage(
   data: BrochureData,
   draftId?: string,
@@ -70,89 +90,127 @@ export async function createBrochurePackage(
     return { ok: false, error: "Invalid package data" };
   }
 
-  const assets = new Map<string, string>();
-  const cleanData = splitLargeAssets(data, assets) as BrochureData;
-  const summary = extractSummary(data);
+  try {
+    const assets = new Map<string, string>();
+    const cleanData = splitLargeAssets(data, assets) as BrochureData;
+    const summary = extractSummary(data);
 
-  if (draftId !== undefined) {
-    if (
-      !isValidDocId(draftId) ||
-      !Number.isSafeInteger(revision) ||
-      (revision ?? 0) < 1 ||
-      typeof writerId !== "string" ||
-      writerId.length < 1 ||
-      writerId.length > 128
-    ) {
-      return { ok: false, error: "Invalid package draft identity" };
-    }
+    if (draftId !== undefined) {
+      if (
+        !isValidDocId(draftId) ||
+        !Number.isSafeInteger(revision) ||
+        (revision ?? 0) < 1 ||
+        typeof writerId !== "string" ||
+        writerId.length < 1 ||
+        writerId.length > 128
+      ) {
+        return { ok: false, error: "Invalid package draft identity" };
+      }
 
-    const ref = adminDb.collection(COL.brochurePackages).doc(draftId);
-    const auditRef = adminDb.collection(COL.auditLogs).doc();
-    const outcome = await adminDb.runTransaction(async (transaction) => {
-      const snap = await transaction.get(ref);
-      if (snap.exists) {
-        const lastEditor = snap.data()?.lastEditor as
-          | { writerId?: unknown; revision?: unknown }
-          | undefined;
-        if (lastEditor?.writerId === writerId && lastEditor.revision === revision) {
-          const saveVersion =
-            typeof snap.data()?.saveVersion === "number" ? snap.data()?.saveVersion as number : 1;
-          return { saveVersion };
+      const ref = adminDb.collection(COL.brochurePackages).doc(draftId);
+      const auditRef = adminDb.collection(COL.auditLogs).doc();
+      const outcome = await adminDb.runTransaction(async (transaction) => {
+        const snap = await transaction.get(ref);
+        if (snap.exists) {
+          const current = snap.data();
+          const lastEditor = current?.lastEditor as
+            | { writerId?: unknown; revision?: unknown }
+            | undefined;
+          const currentSaveVersion =
+            typeof current?.saveVersion === "number" && Number.isSafeInteger(current.saveVersion)
+              ? current.saveVersion
+              : 1;
+          if (lastEditor?.writerId === writerId && lastEditor.revision === revision) {
+            return { saveVersion: currentSaveVersion };
+          }
+          if (
+            !current?.isDeleted &&
+            lastEditor?.writerId === writerId &&
+            typeof lastEditor.revision === "number" &&
+            (revision as number) > lastEditor.revision
+          ) {
+            const existingAssets = await transaction.get(ref.collection("assets"));
+            for (const asset of existingAssets.docs) {
+              transaction.delete(asset.ref);
+            }
+            for (const [assetId, dataUrl] of assets) {
+              transaction.set(ref.collection("assets").doc(assetId), { dataUrl });
+            }
+            const nextSaveVersion = currentSaveVersion + 1;
+            transaction.update(ref, {
+              ...summary,
+              data: cleanData,
+              saveVersion: nextSaveVersion,
+              lastEditor: { writerId, revision },
+              ...updateMeta(user),
+            });
+            transaction.set(
+              auditRef,
+              auditEntry(user, "brochure_package.update", "brochurePackage", ref.id, {
+                name: summary.name,
+                destination: summary.destination,
+              }),
+            );
+            return { saveVersion: nextSaveVersion };
+          }
+          return { error: "This package ID is already in use. Your local draft is still available." } as const;
         }
-        return { error: "This package ID is already in use. Your local draft is still available." } as const;
-      }
 
-      for (const [assetId, dataUrl] of assets) {
-        transaction.set(ref.collection("assets").doc(assetId), { dataUrl });
-      }
-      transaction.set(ref, {
-        ...summary,
-        data: cleanData,
-        saveVersion: 1,
-        lastEditor: { writerId, revision },
-        ...createMeta(user),
+        for (const [assetId, dataUrl] of assets) {
+          transaction.set(ref.collection("assets").doc(assetId), { dataUrl });
+        }
+        transaction.set(ref, {
+          ...summary,
+          data: cleanData,
+          saveVersion: 1,
+          lastEditor: { writerId, revision },
+          ...createMeta(user),
+        });
+        transaction.set(
+          auditRef,
+          auditEntry(user, "brochure_package.create", "brochurePackage", ref.id, {
+            name: summary.name,
+            destination: summary.destination,
+          }),
+        );
+        return { saveVersion: 1 };
       });
-      transaction.set(
-        auditRef,
-        auditEntry(user, "brochure_package.create", "brochurePackage", ref.id, {
-          name: summary.name,
-          destination: summary.destination,
-        }),
-      );
-      return { saveVersion: 1 };
-    });
 
-    if ("error" in outcome && typeof outcome.error === "string") {
-      return { ok: false, error: outcome.error };
+      if ("error" in outcome && typeof outcome.error === "string") {
+        return { ok: false, error: outcome.error };
+      }
+      revalidateTag("brochure-packages", "max");
+      revalidatePath("/package-builder");
+      return { ok: true, id: ref.id, saveVersion: outcome.saveVersion, revision };
     }
+
+    const ref = adminDb.collection(COL.brochurePackages).doc();
+    const batch = adminDb.batch();
+    batch.set(ref, {
+      ...summary,
+      data: cleanData,
+      saveVersion: 0,
+      ...createMeta(user),
+    });
+    for (const [assetId, dataUrl] of assets) {
+      batch.set(ref.collection("assets").doc(assetId), { dataUrl });
+    }
+    batch.set(
+      adminDb.collection(COL.auditLogs).doc(),
+      auditEntry(user, "brochure_package.create", "brochurePackage", ref.id, {
+        name: summary.name,
+        destination: summary.destination,
+      }),
+    );
+    await batch.commit();
+
     revalidateTag("brochure-packages", "max");
-  revalidatePath("/package-builder");
-    return { ok: true, id: ref.id, saveVersion: outcome.saveVersion, revision };
+    revalidatePath("/package-builder");
+    return { ok: true, id: ref.id };
+  } catch (error) {
+    console.error("[createBrochurePackage]", error);
+    return { ok: false, error: formatFirestoreWriteError(error) };
   }
-
-  const ref = adminDb.collection(COL.brochurePackages).doc();
-  const batch = adminDb.batch();
-  batch.set(ref, {
-    ...summary,
-    data: cleanData,
-    saveVersion: 0,
-    ...createMeta(user),
-  });
-  for (const [assetId, dataUrl] of assets) {
-    batch.set(ref.collection("assets").doc(assetId), { dataUrl });
-  }
-  batch.set(
-    adminDb.collection(COL.auditLogs).doc(),
-    auditEntry(user, "brochure_package.create", "brochurePackage", ref.id, {
-      name: summary.name,
-      destination: summary.destination,
-    }),
-  );
-  await batch.commit();
-
-  revalidateTag("brochure-packages", "max");
-  revalidatePath("/package-builder");
-  return { ok: true, id: ref.id };
 }
 
 export async function updateBrochurePackage(
@@ -179,78 +237,83 @@ export async function updateBrochurePackage(
     return { ok: false, error: "Invalid package data" };
   }
 
-  const ref = adminDb.collection(COL.brochurePackages).doc(id);
-  const assets = new Map<string, string>();
-  const cleanData = splitLargeAssets(data, assets) as BrochureData;
-  const summary = extractSummary(data);
-  const auditRef = adminDb.collection(COL.auditLogs).doc();
+  try {
+    const ref = adminDb.collection(COL.brochurePackages).doc(id);
+    const assets = new Map<string, string>();
+    const cleanData = splitLargeAssets(data, assets) as BrochureData;
+    const summary = extractSummary(data);
+    const auditRef = adminDb.collection(COL.auditLogs).doc();
 
-  const outcome = await adminDb.runTransaction(async (transaction) => {
-    const snap = await transaction.get(ref);
-    if (!snap.exists || snap.data()?.isDeleted) {
-      return { error: "Package not found in Firestore" } as const;
-    }
-    const current = snap.data();
-    const currentSaveVersion =
-      typeof current?.saveVersion === "number" && Number.isSafeInteger(current.saveVersion)
-        ? current.saveVersion
-        : 0;
-    const lastEditor = current?.lastEditor as
-      | { writerId?: unknown; revision?: unknown }
-      | undefined;
+    const outcome = await adminDb.runTransaction(async (transaction) => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists || snap.data()?.isDeleted) {
+        return { error: "Package not found in Firestore" } as const;
+      }
+      const current = snap.data();
+      const currentSaveVersion =
+        typeof current?.saveVersion === "number" && Number.isSafeInteger(current.saveVersion)
+          ? current.saveVersion
+          : 0;
+      const lastEditor = current?.lastEditor as
+        | { writerId?: unknown; revision?: unknown }
+        | undefined;
 
-    if (
-      currentSaveVersion !== expectedSaveVersion &&
-      lastEditor?.writerId === writerId &&
-      lastEditor.revision === revision
-    ) {
-      return { saveVersion: currentSaveVersion };
-    }
-    if (currentSaveVersion !== expectedSaveVersion) {
-      return {
-        error: "This package was changed in another session. Reload the package before retrying.",
-      } as const;
-    }
-    if (
-      lastEditor?.writerId === writerId &&
-      typeof lastEditor.revision === "number" &&
-      revision <= lastEditor.revision
-    ) {
-      return { error: "A stale package revision was rejected. Your local draft is still available." } as const;
-    }
+      if (
+        lastEditor?.writerId === writerId &&
+        lastEditor.revision === revision &&
+        (currentSaveVersion === expectedSaveVersion || currentSaveVersion > expectedSaveVersion)
+      ) {
+        return { saveVersion: currentSaveVersion };
+      }
+      if (currentSaveVersion !== expectedSaveVersion) {
+        return {
+          error: "This package was changed in another session. Reload the package before retrying.",
+        } as const;
+      }
+      if (
+        lastEditor?.writerId === writerId &&
+        typeof lastEditor.revision === "number" &&
+        revision <= lastEditor.revision
+      ) {
+        return { error: "A stale package revision was rejected. Your local draft is still available." } as const;
+      }
 
-    const existingAssets = await transaction.get(ref.collection("assets"));
-    for (const asset of existingAssets.docs) {
-      transaction.delete(asset.ref);
-    }
-    for (const [assetId, dataUrl] of assets) {
-      transaction.set(ref.collection("assets").doc(assetId), { dataUrl });
-    }
-    const saveVersion = currentSaveVersion + 1;
-    transaction.update(ref, {
-      ...summary,
-      data: cleanData,
-      saveVersion,
-      lastEditor: { writerId, revision },
-      ...updateMeta(user),
+      const existingAssets = await transaction.get(ref.collection("assets"));
+      for (const asset of existingAssets.docs) {
+        transaction.delete(asset.ref);
+      }
+      for (const [assetId, dataUrl] of assets) {
+        transaction.set(ref.collection("assets").doc(assetId), { dataUrl });
+      }
+      const saveVersion = currentSaveVersion + 1;
+      transaction.update(ref, {
+        ...summary,
+        data: cleanData,
+        saveVersion,
+        lastEditor: { writerId, revision },
+        ...updateMeta(user),
+      });
+      transaction.set(
+        auditRef,
+        auditEntry(user, "brochure_package.update", "brochurePackage", id, {
+          name: summary.name,
+          destination: summary.destination,
+        }),
+      );
+      return { saveVersion };
     });
-    transaction.set(
-      auditRef,
-      auditEntry(user, "brochure_package.update", "brochurePackage", id, {
-        name: summary.name,
-        destination: summary.destination,
-      }),
-    );
-    return { saveVersion };
-  });
 
-  if ("error" in outcome && typeof outcome.error === "string") {
-    return { ok: false, error: outcome.error };
+    if ("error" in outcome && typeof outcome.error === "string") {
+      return { ok: false, error: outcome.error };
+    }
+
+    revalidateTag("brochure-packages", "max");
+    revalidatePath("/package-builder");
+    return { ok: true, id, saveVersion: outcome.saveVersion, revision };
+  } catch (error) {
+    console.error("[updateBrochurePackage]", error);
+    return { ok: false, error: formatFirestoreWriteError(error) };
   }
-
-  revalidateTag("brochure-packages", "max");
-  revalidatePath("/package-builder");
-  return { ok: true, id, saveVersion: outcome.saveVersion, revision };
 }
 
 export async function deleteBrochurePackage(id: string): Promise<Result> {
